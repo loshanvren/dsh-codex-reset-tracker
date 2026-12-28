@@ -1,79 +1,108 @@
-English | [简体中文](README.zh-CN.md)
+English · [简体中文](README.zh-CN.md)
 
-# dsh-codex-reset-tracker
+# Reset Radar
 
-DeepSeek Harness plugin for Codex reset status. It adds a composer entry with a compact status popover and registers the read-only `codex_reset` agent tool.
+Track **Codex** and **Antigravity** resets in the DeepSeek Harness status bar. Hover for both summaries. Click a service’s icon to see today’s status, the latest post and recent resets.
 
-## Acknowledgements
+**Reset Radar tracks public announcements.** Check your account to see whether your quota has reset and how much you have left.
 
-Reset signals and available translations are provided by [Did Codex Reset](https://didcodexreset.com/zh/). Thank you to its maintainers for collecting and organizing these public reset signals and providing the [read-only API](https://didcodexreset.com/zh/api.html) and [OpenAPI specification](https://didcodexreset.com/openapi/v1/openapi.json). This repository is a DSH integration of that upstream work; the API does not include account-specific quota information.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/dock-dark.png">
+  <img src="assets/dock-light.png" alt="Reset Radar beside the usage and context meters in DeepSeek Harness" width="880">
+</picture>
 
-Original reset announcements are from [Tibo Sottiaux (@thsottiaux)](https://x.com/thsottiaux).
+## Install or upgrade
 
-## Screenshots
+Requires DeepSeek Harness 0.2.1-rc.1 or later. Search for `dsh-codex-reset-tracker` in [DSHMarket](https://awesome-dsh-plugin.com/p/loshanvren/dsh-codex-reset-tracker/) and choose Install or Update. You can also install the release directly. Substitute your DSH profile name for `web` if necessary.
 
-| Light theme | Dark theme |
-|---|---|
-| <a href="assets/screenshot-light.jpg"><img src="assets/screenshot-light.jpg" alt="Light theme" width="380"></a> | <a href="assets/screenshot-dark.jpg"><img src="assets/screenshot-dark.jpg" alt="Dark theme" width="380"></a> |
+```sh
+dsh plugin --profile web add -w "https://github.com/loshanvren/dsh-codex-reset-tracker/releases/latest/download/dsh-codex-reset-tracker.tgz"
+```
 
-## What it shows
+Restart the corresponding DSH instance. Versions from v0.4.0 onward upgrade in place. The package name, `codex-reset` configuration entry and `codex_reset` tool stay the same. Both services come in one package.
 
-- The composer stays compact: `Codex ≥86%`. A blue globe identifies Global resets, an amber card identifies Banked resets, and joint events show both icons. Tooltips and accessible labels give the full type; unknown types use a question-mark icon.
-- The popover places a large Yes or No at the right of “Reset today?”. The confirmed type and, for a single event with a known completion time, its time appear below the question. If the status is unavailable, the answer is a dash. The next forecast follows the summary.
-- Tibo’s post appears directly below the forecast. When a confirmed reset has no post of its own, the tracker can show a recent announcement linked to that reset by the source. The post shows when it was published; the history shows when the reset was completed. One button switches the post to the other language when both are available. The post starts in the interface language when available, and the choice persists when reopening the popover during this page session. Switching sends no extra API request. The latest Global and Banked resets appear beneath the post, newest first, followed by the footer with fetch time and icon actions.
-- Completion priority remains type-aware: a Banked completion does not hide a pending Global forecast, and joint schedules need both types completed. Confidence comes directly from the API; the dock retains its rounded 80% threshold while the popover can show lower probabilities.
-- Refreshes run every 10 minutes, with 60-second freshness checks on opening, foregrounding or reconnecting. Timeout, rate-limit, retry and error fallback behavior remains. Completion notifications name the type, deduplicate joint events, and can notify sequential events on the same day; first-load silence, browser permission via the bell, Web Locks and recent-ID deduplication remain.
+<details>
+<summary>Legacy installs and installing from source</summary>
 
-## Install from source
+For v0.3.x, first run `dsh plugin --profile web remove dsh-codex-reset` in the same profile. Then run the install command above. If you applied a patch manually, keep a single entry with ID `codex-reset` and its existing `config`. Change its package name to `dsh-codex-reset-tracker`.
 
-Clone the repository, then add it to a DSH profile:
+For a source install, run the following commands.
 
 ```sh
 git clone https://github.com/loshanvren/dsh-codex-reset-tracker.git
 cd dsh-codex-reset-tracker
-dsh plugin --profile <profile> add .
+dsh plugin --profile web add .
 ```
 
-The package and client loader are named `dsh-codex-reset-tracker` as of v0.4.0.
+</details>
 
-### Upgrade from v0.3.x
+For Claude Style, we recommend the tested 0.24.0 release. Version 0.21.5 can intermittently lose composer controls when sending the first message.
 
-The old package was named `dsh-codex-reset`. Remove that package from the same DSH profile before installing the new package, so the old tool and composer entry do not remain enabled alongside the new ones:
+## Using Reset Radar
 
-```sh
-dsh plugin --profile <profile> remove dsh-codex-reset
-dsh plugin --profile <profile> add https://github.com/loshanvren/dsh-codex-reset-tracker/releases/latest/download/dsh-codex-reset-tracker.tgz
+The status bar shows one or two monochrome icons. If only one service has news or an upcoming reset, only its icon appears. If both are quiet, the alphabetical default is Antigravity. Hover over either icon for both summaries.
+
+1. Forecasts due today with a known confidence come first, highest displayed percentage first.
+2. Next are today’s announcements, confirmed resets, reset cards and schedules due today without a score.
+3. Other pending schedules remain visible. Ties follow alphabetical order, Antigravity before Codex.
+
+| Indicator | Meaning |
+| --- | --- |
+| Check at the lower right | The source confirmed a reset today in your local time zone. |
+| `67%` | The source’s confidence in the next reset, rounded to the nearest whole percent. All confidence levels appear, including for future dates. Even `100%` is still a forecast. |
+| Blue dot | The source lists a schedule without a confidence value. |
+
+A check and a percentage can appear together when another reset is scheduled after today’s completion. Expired forecasts and failed refreshes drop the percentage. Open the panel for times.
+
+| Codex in light mode | Antigravity in dark mode |
+| --- | --- |
+| [![Codex reset schedule and recent events](assets/screenshot-light.jpg)](assets/screenshot-light.jpg) | [![Antigravity reset details for Gemini](assets/screenshot-dark.jpg)](assets/screenshot-dark.jpg) |
+
+The screenshots use public data from December 28, 2026 in the Asia/Shanghai time zone. The plugin uses your local time.
+
+[Watch the switch in DSH](https://github.com/loshanvren/dsh-codex-reset-tracker/blob/master/assets/switch.gif)
+
+- **Switch services.** Click an icon in the bar to open that service. Click the other service’s icon at the top right for a circular reveal. Click again mid-transition to reverse it. The switch also supports Left, Right, Home and End. Reduced motion skips the animation. Refreshing keeps your current view open. Closing the panel restores the default order.
+- **Read today’s status.** “No reset today” means the source has no confirmed completion for your local day. Check the affected scope, such as Plus or Gemini. A reset card and an unknown result each have their own status.
+- **Read a post.** The latest related post appears below the status. Expand long text, follow the author link to the original or use the translation icon when a translation exists. The page remembers reading language separately for each service.
+- **Check times and history.** The footer labels the local time zone. Hover over a timestamp for UTC and, when supplied, the original Pacific time. Date-only schedules show just the date. “By” marks a deadline. History lists the newest event first and links to available records. “Posted” identifies an announcement when the completion time is unknown.
+- **Close the panel.** Press Esc, click outside or click the highlighted status icon again.
+- **Set alerts.** The bell controls the selected service. The first snapshot stays quiet. Later checks can notify you of newly reported completions for today. Existing Codex notification permissions carry over. Antigravity starts muted. Delivery depends on browser and system settings.
+- **Check the source.** Click the update time in the footer to visit the source. The refresh button checks only the selected service. If a request fails, the panel flags cached data. A countdown shows when you can retry after a rate limit.
+
+While the page is visible, both services refresh every ten minutes. When you open the panel, return to the page or reconnect, the plugin checks for data older than 60 seconds. Background polling requires both an enabled alert and notification permission. Closing DSH stops polling.
+
+## Read-only tools
+
+Use `codex_reset` for Codex or `antigravity_reset` for Antigravity. Both accept the same options.
+
+```json
+{ "action": "status", "lang": "en", "timeZone": "America/Los_Angeles" }
 ```
 
-Restart DSH after replacing the package. If you applied the patch manually, change its package `name` to `dsh-codex-reset-tracker`, preserve the `codex-reset` row ID and your `config`, and do not keep a second old row.
-
-### Prebuilt install
-
-```sh
-dsh plugin --profile <profile> add https://github.com/loshanvren/dsh-codex-reset-tracker/releases/latest/download/dsh-codex-reset-tracker.tgz
+```json
+{ "action": "records", "kind": "reset_completed", "page": 1, "pageSize": 5, "lang": "en" }
 ```
 
-The release tarball contains the same JavaScript, manifest, patch and locale files as a source install; there is no install-time build script.
+The default `status` action returns the latest Global and Banked resets and the next schedule, with an optional IANA time zone. The `records` action returns 1–10 results per page. Filter `kind` by `all`, `reset_scheduled` or `reset_completed`. Use `reset_scheduled` for historical schedules that have already been fulfilled. Optional `lang` values are `en`, `zh-CN`, `zh-HK`, `ja` and `ko`.
 
-## Agent tool
+Use `kind` for scheduled versus completed and `resetType` for Global (`global`), Banked (`banked`) or a joint event (`global_and_banked`). Check `scope` for the plans, windows and models affected. For example, a global event can apply to Gemini alone.
 
-`codex_reset` supports:
+### Tool settings
 
-- `action: "status"` — the latest global and Banked reset signals and the next scheduled reset.
-- `action: "records"` — one page of records, filtered by `kind`, `page`, and `pageSize`.
+Override these keys in the `config` of the `codex-reset` entry. They apply to agent tools only. The status bar contacts the two public sites directly.
 
-Every record carries `resetType`: `global` (global reset), `banked` (banked reset) or `global_and_banked` (one event covering both). `kind` (`reset_scheduled` / `reset_completed`) is a separate axis and never substitutes for a type. Missing or unknown values are rendered as unknown, not guessed.
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `apiBaseUrl` | `https://didcodexreset.com/openapi/v1` | Codex API |
+| `antigravityApiBaseUrl` | `https://agyreset.com/openapi/v1` | Antigravity API |
+| `cacheTtlSeconds` | `60` | Cache successful responses for 5–3600 seconds |
+| `timeoutMs` | `20000` | Tool timeout in milliseconds, 1000–120000 |
 
-The tool accepts an optional `lang` for record translations. Successful responses are cached for 60 seconds by default.
+## Sources and privacy
 
-| Config | Default | Purpose |
-|---|---:|---|
-| `apiBaseUrl` | `https://didcodexreset.com/openapi/v1` | Public API base URL used by the agent tool |
-| `cacheTtlSeconds` | `60` | Tool response cache, from 5 to 3600 seconds |
-| `timeoutMs` | `20000` | Tool call timeout, from 1000 to 120000 milliseconds |
+Thanks to [Did Codex Reset](https://didcodexreset.com/zh/api.html) and [Agy Reset](https://agyreset.com/zh/api) for public reset signals, linked posts and translations. Each API documents a shared limit of 60 requests per IP per hour. No API key is needed. The client requests status, looks up associated schedules when needed and may load author avatars from the respective site. Switching translations requires no API call.
 
-Override these values under the plugin row's `config` in `cordis.patch.yml`. The public API documents a shared limit of 60 requests per hour per IP.
+The plugin does not read your quota or send chat content or account credentials. It stores notification preferences and recent event IDs locally. The selected service lasts only while the panel is open.
 
-## License
-
-The MIT License applies to this repository's code only. It does not relicense Did Codex Reset's data or translations, or Tibo Sottiaux's post and profile image.
+[MIT](LICENSE) covers this code. Data, translations, original posts and profile images remain the property of their respective rights holders.

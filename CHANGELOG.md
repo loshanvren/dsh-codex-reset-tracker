@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.7.0] - 2026-12-28
+
+### Added
+
+- Track Codex and Antigravity in one status bar entry. Switch from the other service’s icon with a reversible circular reveal, keyboard support and a reduced-motion mode.
+- Read the latest linked post below today’s answer. Expand longer posts, switch translation with one control and open the original from the author line.
+- Choose completion alerts independently. Upgrades retain Codex preferences and notification history. Antigravity starts muted.
+- Query public Antigravity status and history with `antigravity_reset`. Both read-only tools support a time zone for schedules and keep separate caches and retry delays.
+
+### Changed
+
+- Show today’s scored forecasts first, followed by today’s news and then other pending schedules. Break ties by service name. A refresh keeps the current post open.
+- Mark today’s confirmations with a check and show the next forecast’s rounded confidence, or a blue dot if unknown. Distinct pending and completed signals can coexist. Expiry or a failed refresh clears stale percentages from the bar.
+- Show local time with UTC and source-time details. Preserve date-only schedules and distinguish deadlines and posts from known completion times. Identify the affected plan or model when available.
+- Keep the existing package name, loader ID, configuration entry, release URL and `codex_reset` tool.
+
 ## [0.6.4] - 2026-11-18
 
 ### Fixed
@@ -26,6 +42,7 @@
 
 - Show the linked Tibo announcement when the latest reset confirmation has no post of its own. A Banked reset can now update both the recent history and the post above it, with the completion time and publication time shown separately.
 
+[0.7.0]: https://github.com/loshanvren/dsh-codex-reset-tracker/releases/tag/v0.7.0
 [0.6.4]: https://github.com/loshanvren/dsh-codex-reset-tracker/releases/tag/v0.6.4
 [0.6.3]: https://github.com/loshanvren/dsh-codex-reset-tracker/releases/tag/v0.6.3
 [0.6.2]: https://github.com/loshanvren/dsh-codex-reset-tracker/releases/tag/v0.6.2

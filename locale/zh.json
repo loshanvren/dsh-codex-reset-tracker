@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Codex 重置追踪",
-    "description": "在 composer 下方报道 Codex 重置概率及类型、最近全体重置与重置卡完成和下次排期，并通过 codex_reset 工具查询公开状态与记录。"
+    "title": "重置雷达",
+    "description": "在输入框下方追踪 Codex 和 Antigravity 的公开重置动态。图标旁的小勾表示今天已有重置记录，百分比表示下一次排期的置信度。点开可看时间、范围和双语公告，也可为每个平台单独开启通知。"
   }
 }

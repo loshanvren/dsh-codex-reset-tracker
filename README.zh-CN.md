@@ -1,79 +1,108 @@
-[English](README.md) | 简体中文
+[English](README.md) · 简体中文
 
-# dsh-codex-reset-tracker
+# 重置雷达 · Reset Radar
 
-DeepSeek Harness 的 Codex 重置状态插件。它在 composer 输入区添加一个入口，打开后显示简洁的状态浮层，并注册只读智能体工具 `codex_reset`。
+在 DeepSeek Harness 输入框下方追踪 **Codex** 和 **Antigravity** 的重置动态。鼠标悬停可同时查看两个平台的摘要，点击对应图标可查看该平台今天的状态、作者原帖和近期记录。
 
-## 致谢
+**插件只追踪公开的重置信号。** 你的账号是否已重置、还剩多少额度，请以账号页面为准。
 
-重置信号和可用译文由 [Did Codex Reset](https://didcodexreset.com/zh/) 提供。感谢其维护者收集和整理这些公开重置信号，并提供[只读 API](https://didcodexreset.com/zh/api.html) 和 [OpenAPI 规范](https://didcodexreset.com/openapi/v1/openapi.json)。本仓库将这些上游工作集成到 DSH；该 API 不包含特定账号的配额信息。
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/dock-dark.png">
+  <img src="assets/dock-light.png" alt="输入框下方的重置图标与 DSH 用量、上下文信息排在同一行" width="880">
+</picture>
 
-原始重置公告来自 [Tibo Sottiaux (@thsottiaux)](https://x.com/thsottiaux)。
+## 安装或升级
 
-## 截图
+适用于 DeepSeek Harness 0.2.1-rc.1 及以上版本。在 [DSHMarket](https://awesome-dsh-plugin.com/p/loshanvren/dsh-codex-reset-tracker/) 搜索 `dsh-codex-reset-tracker`，点击安装或更新。也可以在终端安装发布包，将 `web` 换成你使用的 DSH 配置名称。
 
-| 浅色主题 | 深色主题 |
-|---|---|
-| <a href="assets/screenshot-light.jpg"><img src="assets/screenshot-light.jpg" alt="浅色主题" width="380"></a> | <a href="assets/screenshot-dark.jpg"><img src="assets/screenshot-dark.jpg" alt="深色主题" width="380"></a> |
+```sh
+dsh plugin --profile web add -w "https://github.com/loshanvren/dsh-codex-reset-tracker/releases/latest/download/dsh-codex-reset-tracker.tgz"
+```
 
-## 显示内容
+重启对应的 DSH 实例。v0.4.0 及以后的版本可原位升级，继续使用原包名、`codex-reset` 配置项和 `codex_reset` 工具。两个平台共用一个插件。
 
-- composer 入口保持为简短的 `Codex ≥86%`。蓝色地球表示全体重置，琥珀色卡片表示重置卡，联合类型并排显示两个图标；悬停或屏幕阅读器可读取完整类型。未知类型使用问号图标，不凭颜色推断。
-- 浮层顶部左侧显示「今天重置了吗？」及当天确认的重置类型，右侧用大字回答「是」或「否」。单次事件有明确的完成时间时，时间随类型一起显示。无法确认时，答案显示「—」。下次排期在今日状态下方。
-- 排期下方直接展示 Tibo 推文。如果已确认的重置记录没有正文，插件可显示源站关联的近期公告。推文显示发布时间，历史列表显示重置完成时间。中英文均可用时，点一次语言按钮就能切换正文。默认跟随界面语言，本次页面内关闭重开浮层会保留选择，切换无需新增 API 请求。最近重置放在推文下方，按完成时间从近到远排列。底栏显示获取时间和图标操作。
-- 判断仍按类型隔离：今天发放重置卡不会隐藏全体重置预测，反之亦然；联合排期要两类都完成才被完成结论替代。概率来自 API，不制造置信度；入口保留四舍五入后 80% 的显示阈值，浮层可显示更低概率。
-- 客户端每 10 分钟刷新，打开浮层、恢复前台或网络时按 60 秒新鲜度检查；保留超时、限流、失败回退与重试。完成通知写明类型，联合事件去重，同日先后完成两类分别提醒；首次快照静默，通知仍须点击铃铛后由浏览器授权，Web Locks 和近期 ID 保留跨页面去重。
+<details>
+<summary>旧版迁移和源码安装</summary>
 
-## 从源码安装
+v0.3.x 的旧包名是 `dsh-codex-reset`。先在同一配置下执行 `dsh plugin --profile web remove dsh-codex-reset`，再运行上面的安装命令。如曾手工应用补丁，请保留一条 ID 为 `codex-reset` 的记录和原有 `config`，将包名改为 `dsh-codex-reset-tracker`。
 
-克隆仓库，然后将其添加到 DSH 配置档案：
+从源码安装可直接运行以下命令。
 
 ```sh
 git clone https://github.com/loshanvren/dsh-codex-reset-tracker.git
 cd dsh-codex-reset-tracker
-dsh plugin --profile <profile> add .
+dsh plugin --profile web add .
 ```
 
-自 v0.4.0 起，安装包和客户端加载器名称均为 `dsh-codex-reset-tracker`。
+</details>
 
-### 从 v0.3.x 升级
+如使用 Claude Style，建议升级至已验证的 0.24.0。0.21.5 在发送第一条消息时偶尔会让输入框组件消失。
 
-旧包名为 `dsh-codex-reset`。请先从同一个 DSH 配置档案移除旧包，再安装新包，避免旧工具和 composer 入口同时启用：
+## 看懂图标和详情
 
-```sh
-dsh plugin --profile <profile> remove dsh-codex-reset
-dsh plugin --profile <profile> add https://github.com/loshanvren/dsh-codex-reset-tracker/releases/latest/download/dsh-codex-reset-tracker.tgz
+状态栏最多显示两个单色图标。只有一个平台有动态时只显示它。两边都安静时，按字母顺序保留 Antigravity 入口。悬停可同时查看两边的摘要。
+
+1. 今天有明确重置概率的平台排在最前面。两个都有时，显示的百分比较高者在前。
+2. 接下来是今天的消息，包括已重置、已发放重置卡、今天有排期但没有概率，以及今天发布的其他预告。
+3. 更晚的排期也会显示。同一优先级、同一显示概率按字母排序，Antigravity 在 Codex 前。
+
+| 标记 | 含义 |
+| --- | --- |
+| 图标右下角的小勾 | 按你的时区计算，今天已有确认的重置记录。 |
+| `67%` | 数据源对下次重置的预测置信度，四舍五入到整数。没有最低显示门槛，明天或更晚的排期也会显示。即使是 `100%`，仍需等待重置确认。 |
+| 蓝点 | 已有排期，数据源尚未提供置信度。 |
+
+同一平台今天重置后又有新排期，小勾和预测百分比可以同时出现。排期过期或刷新失败时，旧百分比会消失。具体时间请点开面板查看。
+
+| Codex · 浅色 | Antigravity · 深色 |
+| --- | --- |
+| [![Codex 排期和最近重置记录](assets/screenshot-light.jpg)](assets/screenshot-light.jpg) | [![Antigravity 的 Gemini 重置详情](assets/screenshot-dark.jpg)](assets/screenshot-dark.jpg) |
+
+截图使用 2026 年 12 月 28 日的公开数据快照，按上海时区显示。实际使用时跟随本地时区。
+
+[查看切换实录](https://github.com/loshanvren/dsh-codex-reset-tracker/blob/master/assets/switch.gif)
+
+- **切换平台**　点状态栏图标直达对应平台。点面板右上角的另一个平台图标，正文从按钮处圆形展开。切换中再次点击可以反向切回。系统开启「减少动态效果」时直接切换。也可在按钮上使用左右方向键、Home 和 End。刷新时保留正在阅读的平台，关闭后恢复默认排序。
+- **查看今天的状态**　「今天尚未重置」表示公开接口还没有本地当天的完成记录。已重置时看适用范围，例如 Plus 或 Gemini。只发放重置卡会单独说明。时间信息不明时显示「无法确认」。
+- **阅读推文**　最新相关推文直接显示在状态下方。长文点「全文」，点作者打开原帖。有译文时可用旁边的翻译图标切换，两个平台各自保留本页的阅读语言。
+- **核对时间与记录**　底部标明本地时区，如北京时间。悬停时间可对照 UTC 和接口给出的太平洋时间。「最迟」表示截止时间。只精确到某天的排期只显示日期。历史记录按时间倒序，可打开对应来源。只有发帖时间时标为「公告」，不推算重置时刻。
+- **收起面板**　按 Esc、点面板外部或再次点亮起的状态栏图标。
+- **开启通知**　铃铛只控制当前平台。首次读取保持静默，后续只提醒新出现的当日完成记录。升级后保留已授权的 Codex 通知，Antigravity 默认关闭。通知能否送达还取决于浏览器权限和系统设置。
+- **核对来源**　点击面板底部的更新时间可打开数据源。刷新按钮只查询当前平台。刷新失败时，面板会标明哪些是上次获取的数据。遇到限流时，可根据倒计时稍后重试。
+
+页面可见时，两个平台每 10 分钟刷新一次。打开详情、切回前台或重新联网时，会检查数据是否已超过 60 秒。后台只轮询已开启提醒且获得通知权限的平台。关闭 DSH 后停止轮询。
+
+## 只读工具
+
+`codex_reset` 查询 Codex，`antigravity_reset` 查询 Antigravity。两者用法相同。
+
+```json
+{ "action": "status", "lang": "zh-CN", "timeZone": "Asia/Shanghai" }
 ```
 
-替换后重启 DSH。如果曾手工应用安装补丁，请将包 `name` 改为 `dsh-codex-reset-tracker`，保留 `codex-reset` 行 ID 及原有 `config`，不要保留第二条旧插件记录。
-
-### 预构建安装
-
-```sh
-dsh plugin --profile <profile> add https://github.com/loshanvren/dsh-codex-reset-tracker/releases/latest/download/dsh-codex-reset-tracker.tgz
+```json
+{ "action": "records", "kind": "reset_completed", "page": 1, "pageSize": 5, "lang": "zh-CN" }
 ```
 
-发布包包含与源码安装相同的 JavaScript、清单、补丁及语言文件，无需安装期构建。
+`status` 为默认操作，返回最新全局重置、重置卡和下次排期，可指定 IANA 时区。`records` 每页 1 至 10 条，`kind` 可选 `all`、`reset_scheduled` 或 `reset_completed`。查看已兑现的历史排期请指定 `reset_scheduled`。可选的 `lang` 支持 `en`、`zh-CN`、`zh-HK`、`ja` 和 `ko`。
 
-## 智能体工具
+`kind` 区分排期和完成，`resetType` 区分全局重置（`global`）、重置卡（`banked`）和联合事件（`global_and_banked`）。实际影响范围看 `scope`，例如某次重置可能只覆盖 Gemini。
 
-`codex_reset` 支持：
+### 工具配置
 
-- `action: "status"` — 返回最新的全局重置与重置卡（Banked）信号，以及下次排期的重置。
-- `action: "records"` — 返回一页记录，可按 `kind`、`page` 和 `pageSize` 筛选。
+在 `codex-reset` 条目的 `config` 中修改。以下配置只作用于智能体工具，状态栏直接访问两个公开站点。
 
-每条记录都带 `resetType`：`global`（全体重置）、`banked`（重置卡）或 `global_and_banked`（一条覆盖两类的事件）。`kind`（`reset_scheduled` / `reset_completed`）是另一条轴，不能当作类型使用。缺失或未知的值按未知呈现，不做臆测。
+| 配置 | 默认值 | 用途 |
+| --- | --- | --- |
+| `apiBaseUrl` | `https://didcodexreset.com/openapi/v1` | Codex 接口 |
+| `antigravityApiBaseUrl` | `https://agyreset.com/openapi/v1` | Antigravity 接口 |
+| `cacheTtlSeconds` | `60` | 成功响应缓存时长，5 至 3600 秒 |
+| `timeoutMs` | `20000` | 调用超时，1000 至 120000 毫秒 |
 
-工具接受可选的 `lang` 参数，用于获取记录译文。成功响应默认缓存 60 秒。
+## 数据来源与隐私
 
-| 配置项 | 默认值 | 用途 |
-|---|---:|---|
-| `apiBaseUrl` | `https://didcodexreset.com/openapi/v1` | 智能体工具使用的公开 API 基础 URL |
-| `cacheTtlSeconds` | `60` | 工具响应缓存时间，可设为 5 到 3600 秒 |
-| `timeoutMs` | `20000` | 工具调用超时时间，可设为 1000 到 120000 毫秒 |
+感谢 [Did Codex Reset](https://didcodexreset.com/zh/api.html) 和 [Agy Reset](https://agyreset.com/zh/api) 提供公开信号、原帖关联和译文。两个接口均无需密钥，文档标明每个 IP 每站每小时 60 次请求。状态栏会请求状态，必要时补查关联排期并从对应站点加载作者头像。切换译文无需请求接口。
 
-可在 `cordis.patch.yml` 对应插件条目的 `config` 下覆盖这些值。公开 API 文档说明，共享限额为每个 IP 每小时 60 次请求。
+插件不读取个人额度，也不上传会话内容或账号凭据。通知偏好和近期事件标识保存在本地。切换平台只影响当前打开的面板。
 
-## 许可证
-
-本仓库代码适用 MIT 许可证。该许可证不对 Did Codex Reset 的数据或译文，以及 Tibo Sottiaux 的帖子和个人资料图片重新授权。
+代码使用 [MIT 许可证](LICENSE)。数据、译文、原帖及作者头像的权利归各自权利人所有。
