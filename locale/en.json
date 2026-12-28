@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Reset Radar",
-    "description": "Track public Codex and Antigravity resets side by side in the composer. Open either service to see today's status, schedule, scope and bilingual announcements. Supports system notifications and read-only history tools."
+    "description": "Track public Codex and Antigravity resets below the composer. A check marks a reset today. A percentage shows confidence in a forecast. Open the menu for timing, scope, bilingual posts and per-service notifications."
   }
 }

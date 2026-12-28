@@ -4,15 +4,17 @@
 
 ### Added
 
-- Reset Radar tracks Codex and Antigravity in one composer status bar. Open either service directly, switch with the keyboard, and return to the last selected service with Tab.
-- Show the applicable model, plan or quota window, deadline, linked author and available translation. Long announcements expand in place. A posted timestamp is identified when no completion time is available.
-- Choose completion notifications independently. Keep Codex preferences and notification history during an upgrade.
-- Query public Antigravity status and history with `antigravity_reset`. Both read-only tools support a time zone for schedules and isolate caches and retry delays.
+- Track Codex and Antigravity in one status bar entry. Switch from the other service’s icon with a reversible circular reveal, keyboard support and a reduced-motion mode.
+- Read the latest linked post below today’s answer. Expand longer posts, switch translation with one control and open the original from the author line.
+- Choose completion alerts independently. Upgrades retain Codex preferences and notification history. Antigravity starts muted.
+- Query public Antigravity status and history with `antigravity_reset`. Both read-only tools support a time zone for schedules and keep separate caches and retry delays.
 
 ### Changed
 
-- Keep both controls accessible in new and active conversations, narrow windows and Claude Style. A failed refresh labels cached data and clears the affected bar prediction.
-- Preserve the existing package name, loader ID, configuration entry, release URL and `codex_reset` tool.
+- Show today’s scored forecasts first, followed by today’s news and then other pending schedules. Break ties by service name. A refresh keeps the current post open.
+- Mark today’s confirmations with a check and show the next forecast’s rounded confidence, or a blue dot if unknown. Distinct pending and completed signals can coexist. Expiry or a failed refresh clears stale percentages from the bar.
+- Show local time with UTC and source-time details. Preserve date-only schedules and distinguish deadlines and posts from known completion times. Identify the affected plan or model when available.
+- Keep the existing package name, loader ID, configuration entry, release URL and `codex_reset` tool.
 
 ## [0.6.4] - 2026-11-18
 

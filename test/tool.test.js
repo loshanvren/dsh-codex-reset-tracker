@@ -67,9 +67,9 @@ test('status render explains reset types while preserving raw values and queries
     const value = await tool.execute({ action: 'status' });
     const rendered = tool.output.render({ action: 'status' }, value);
     const text = rendered.map((part) => part.text).join('\n');
-    assert.match(text, /resetType legend: global = global reset/);
-    assert.match(text, /banked = banked reset card/);
-    assert.match(text, /global_and_banked = one event covering both/);
+    assert.match(text, /resetType legend: global = global reset \(全局重置\)/);
+    assert.match(text, /banked = banked reset \(重置卡\), a credit for later use/);
+    assert.match(text, /global_and_banked = one event covering both types \(全局重置 \+ 重置卡\)/);
     assert.match(text, /kind \(reset_scheduled \/ reset_completed\) is separate from its resetType/);
     assert.match(text, /Next scheduled: type global_and_banked \(one event covering both global and banked resets\)/);
     assert.match(text, /Latest global reset: type global \(global reset\)/);
@@ -138,6 +138,33 @@ function installTools(t, config = {}) {
 function render(tool, value) {
   return tool.output.render({}, value)[0].text;
 }
+
+test('both tools separate UTC announcement times and signal confidence from upcoming forecasts', (t) => {
+  const { codex, agy } = installTools(t);
+  const value = {
+    action: 'status',
+    data: {
+      timeZone: 'Asia/Shanghai',
+      latestGlobal: {
+        kind: 'reset_completed', resetType: 'global', confidence: 0.91,
+        announcedAt: '2026-12-24T22:51:24.000Z', completedAt: null, effectiveAt: null,
+      },
+      latestBanked: null,
+      nextScheduled: {
+        kind: 'reset_scheduled', resetType: 'banked', scheduleState: 'pending',
+        confidence: 0.67, effectiveAt: null, announcedAt: '2026-12-25T10:00:00.000Z',
+      },
+    },
+  };
+  for (const tool of [codex, agy]) {
+    const text = render(tool, value);
+    assert.match(text, /全局重置.*重置卡/);
+    assert.match(text, /date-only schedule time zone: Asia\/Shanghai.*UTC/);
+    assert.match(text, /Latest global reset: .*completion time unknown.*announced 2026-12-24T22:51:24\.000Z.*signal confidence 0\.91/);
+    assert.match(text, /Next scheduled: .*schedule time unknown.*forecast confidence 0\.67/);
+    assert.doesNotMatch(text, /forecast confidence 0\.91/);
+  }
+});
 
 test('registers and disposes both read-only tools with independent default endpoints', async (t) => {
   const { codex, agy } = installTools(t);

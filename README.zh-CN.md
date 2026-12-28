@@ -2,16 +2,18 @@
 
 # 重置雷达 · Reset Radar
 
-在 DeepSeek Harness 输入框下方，同时看 **Codex** 和 **Antigravity** 的公开重置信号。点哪个平台，就打开哪个平台的详情。两个入口位置固定，写消息时也能看见。
+在 DeepSeek Harness 输入框下方追踪 **Codex** 和 **Antigravity** 的重置动态。鼠标悬停可同时查看两个平台的摘要，点击对应图标可查看该平台今天的状态、作者原帖和近期记录。
+
+**插件只追踪公开的重置信号。** 你的账号是否已重置、还剩多少额度，请以账号页面为准。
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/dock-dark.png">
-  <img src="assets/dock-light.png" alt="输入框下的状态栏同时显示 Codex 预测和 Antigravity 排期，旁边保留 DSH 用量与上下文信息" width="880">
+  <img src="assets/dock-light.png" alt="输入框下方的重置图标与 DSH 用量、上下文信息排在同一行" width="880">
 </picture>
 
 ## 安装或升级
 
-适用于 DeepSeek Harness 0.2.1-rc.1 及以上版本。在 [DSHMarket](https://awesome-dsh-plugin.com/p/loshanvren/dsh-codex-reset-tracker/) 搜索 `dsh-codex-reset-tracker`，点击安装或更新。也可以在终端安装发布包，按需把 `web` 换成自己的 DSH 配置档案名。
+适用于 DeepSeek Harness 0.2.1-rc.1 及以上版本。在 [DSHMarket](https://awesome-dsh-plugin.com/p/loshanvren/dsh-codex-reset-tracker/) 搜索 `dsh-codex-reset-tracker`，点击安装或更新。也可以在终端安装发布包，将 `web` 换成你使用的 DSH 配置名称。
 
 ```sh
 dsh plugin --profile web add -w "https://github.com/loshanvren/dsh-codex-reset-tracker/releases/latest/download/dsh-codex-reset-tracker.tgz"
@@ -22,7 +24,7 @@ dsh plugin --profile web add -w "https://github.com/loshanvren/dsh-codex-reset-t
 <details>
 <summary>旧版迁移和源码安装</summary>
 
-v0.3.x 的旧包名是 `dsh-codex-reset`。先在同一配置档案执行 `dsh plugin --profile web remove dsh-codex-reset`，再运行上面的安装命令。如曾手工应用补丁，请保留一条 ID 为 `codex-reset` 的记录和原有 `config`，将包名改为 `dsh-codex-reset-tracker`。
+v0.3.x 的旧包名是 `dsh-codex-reset`。先在同一配置下执行 `dsh plugin --profile web remove dsh-codex-reset`，再运行上面的安装命令。如曾手工应用补丁，请保留一条 ID 为 `codex-reset` 的记录和原有 `config`，将包名改为 `dsh-codex-reset-tracker`。
 
 从源码安装可直接运行以下命令。
 
@@ -34,28 +36,41 @@ dsh plugin --profile web add .
 
 </details>
 
-## 看懂状态栏
+如使用 Claude Style，建议升级至已验证的 0.24.0。0.21.5 在发送第一条消息时偶尔会让输入框组件消失。
 
-| 你看到的状态 | 含义 |
+## 看懂图标和详情
+
+状态栏最多显示两个单色图标。只有一个平台有动态时只显示它。两边都安静时，按字母顺序保留 Antigravity 入口。悬停可同时查看两边的摘要。
+
+1. 今天有明确重置概率的平台排在最前面。两个都有时，显示的百分比较高者在前。
+2. 接下来是今天的消息，包括已重置、已发放重置卡、今天有排期但没有概率，以及今天发布的其他预告。
+3. 更晚的排期也会显示。同一优先级、同一显示概率按字母排序，Antigravity 在 Codex 前。
+
+| 标记 | 含义 |
 | --- | --- |
-| `≥99%` | 原站提供了重置排期和置信度。状态栏显示四舍五入后达到 80% 的预测，较低的数值可在详情查看。 |
-| 已排期 | 已有计划，暂未达到概率展示条件。 |
-| 已重置 | 本地今天已有完成记录。点开确认涉及的模型、套餐或额度周期。 |
-| 暂无排期 | 数据源当前没有有效的未来排期。 |
-| 加载失败 | 仅该平台获取失败。上次成功的数据会在详情中标明，遇到限流会显示可重试时间。 |
+| 图标右下角的小勾 | 按你的时区计算，今天已有确认的重置记录。 |
+| `67%` | 数据源对下次重置的预测置信度，四舍五入到整数。没有最低显示门槛，明天或更晚的排期也会显示。即使是 `100%`，仍需等待重置确认。 |
+| 蓝点 | 已有排期，数据源尚未提供置信度。 |
 
-窄栏会依次收起辅助文字、将名称缩为 `Cdx` 和 `Agy`。勾号表示已重置，时钟表示有排期，短横线表示暂无排期。悬停可查看完整说明。预测到期不会自动变成已完成。
+同一平台今天重置后又有新排期，小勾和预测百分比可以同时出现。排期过期或刷新失败时，旧百分比会消失。具体时间请点开面板查看。
 
 | Codex · 浅色 | Antigravity · 深色 |
 | --- | --- |
-| [![Codex 排期、公告和最近重置](assets/screenshot-light.jpg)](assets/screenshot-light.jpg) | [![Antigravity 公告和 Gemini 适用范围](assets/screenshot-dark.jpg)](assets/screenshot-dark.jpg) |
+| [![Codex 排期和最近重置记录](assets/screenshot-light.jpg)](assets/screenshot-light.jpg) | [![Antigravity 的 Gemini 重置详情](assets/screenshot-dark.jpg)](assets/screenshot-dark.jpg) |
 
-截图使用 2026 年 12 月 28 日的公开数据快照，时间按上海时区显示。实际使用时跟随本地时区。
+截图使用 2026 年 12 月 28 日的公开数据快照，按上海时区显示。实际使用时跟随本地时区。
 
-- **切换**　点击状态栏另一侧或浮层顶部的平台名。键盘支持左右方向键、Home 和 End。按 Esc 收起，焦点回到当前平台。下次用 Tab 进入时会定位到上次选择的平台。
-- **公告**　点作者查看原帖。有译文时可切换中英文，长文可展开。两个平台分别记住本页中的语言选择。历史时间优先用完成或生效时间，仅有完成公告时标注「公告」。
-- **通知**　点各自的铃铛单独开关。首次读取保持静默，只提醒新出现的当日完成记录。升级时已获授权的 Codex 通知会保留，Antigravity 需要单独开启。浏览器授权和系统通知设置会影响送达。
-- **刷新**　页面可见时每 10 分钟检查一次。切回前台、打开详情或重新联网时会检查数据是否超过 60 秒。手动刷新只查询当前平台。后台轮询限于启用通知且已获授权的平台，关闭 DSH 后停止。
+[查看切换实录](https://github.com/loshanvren/dsh-codex-reset-tracker/blob/master/assets/switch.gif)
+
+- **切换平台**　点状态栏图标直达对应平台。点面板右上角的另一个平台图标，正文从按钮处圆形展开。切换中再次点击可以反向切回。系统开启「减少动态效果」时直接切换。也可在按钮上使用左右方向键、Home 和 End。刷新时保留正在阅读的平台，关闭后恢复默认排序。
+- **查看今天的状态**　「今天尚未重置」表示公开接口还没有本地当天的完成记录。已重置时看适用范围，例如 Plus 或 Gemini。只发放重置卡会单独说明。时间信息不明时显示「无法确认」。
+- **阅读推文**　最新相关推文直接显示在状态下方。长文点「全文」，点作者打开原帖。有译文时可用旁边的翻译图标切换，两个平台各自保留本页的阅读语言。
+- **核对时间与记录**　底部标明本地时区，如北京时间。悬停时间可对照 UTC 和接口给出的太平洋时间。「最迟」表示截止时间。只精确到某天的排期只显示日期。历史记录按时间倒序，可打开对应来源。只有发帖时间时标为「公告」，不推算重置时刻。
+- **收起面板**　按 Esc、点面板外部或再次点亮起的状态栏图标。
+- **开启通知**　铃铛只控制当前平台。首次读取保持静默，后续只提醒新出现的当日完成记录。升级后保留已授权的 Codex 通知，Antigravity 默认关闭。通知能否送达还取决于浏览器权限和系统设置。
+- **核对来源**　点击面板底部的更新时间可打开数据源。刷新按钮只查询当前平台。刷新失败时，面板会标明哪些是上次获取的数据。遇到限流时，可根据倒计时稍后重试。
+
+页面可见时，两个平台每 10 分钟刷新一次。打开详情、切回前台或重新联网时，会检查数据是否已超过 60 秒。后台只轮询已开启提醒且获得通知权限的平台。关闭 DSH 后停止轮询。
 
 ## 只读工具
 
@@ -69,9 +84,9 @@ dsh plugin --profile web add .
 { "action": "records", "kind": "reset_completed", "page": 1, "pageSize": 5, "lang": "zh-CN" }
 ```
 
-`status` 为默认操作，返回最新全体重置、重置卡和下次排期，可指定 IANA 时区。`records` 每页 1 至 10 条，`kind` 可选 `all`、`reset_scheduled` 或 `reset_completed`。查看已兑现的历史排期请指定 `reset_scheduled`。可选的 `lang` 支持 `en`、`zh-CN`、`zh-HK`、`ja` 和 `ko`。
+`status` 为默认操作，返回最新全局重置、重置卡和下次排期，可指定 IANA 时区。`records` 每页 1 至 10 条，`kind` 可选 `all`、`reset_scheduled` 或 `reset_completed`。查看已兑现的历史排期请指定 `reset_scheduled`。可选的 `lang` 支持 `en`、`zh-CN`、`zh-HK`、`ja` 和 `ko`。
 
-`kind` 区分排期和完成，`resetType` 区分全体重置（`global`）、重置卡（`banked`）和联合事件（`global_and_banked`）。实际影响范围看 `scope`，例如某次重置可能只覆盖 Gemini。
+`kind` 区分排期和完成，`resetType` 区分全局重置（`global`）、重置卡（`banked`）和联合事件（`global_and_banked`）。实际影响范围看 `scope`，例如某次重置可能只覆盖 Gemini。
 
 ### 工具配置
 
@@ -88,6 +103,6 @@ dsh plugin --profile web add .
 
 感谢 [Did Codex Reset](https://didcodexreset.com/zh/api.html) 和 [Agy Reset](https://agyreset.com/zh/api) 提供公开信号、原帖关联和译文。两个接口均无需密钥，文档标明每个 IP 每站每小时 60 次请求。状态栏会请求状态，必要时补查关联排期并从对应站点加载作者头像。切换译文无需请求接口。
 
-插件不读取个人剩余额度，也不上传会话内容或账号凭据。选择的平台、通知偏好和近期事件标识保存在本地。公开公告可能晚于实际重置，请以自己的账号为准。
+插件不读取个人额度，也不上传会话内容或账号凭据。通知偏好和近期事件标识保存在本地。切换平台只影响当前打开的面板。
 
 代码使用 [MIT 许可证](LICENSE)。数据、译文、原帖及作者头像的权利归各自权利人所有。

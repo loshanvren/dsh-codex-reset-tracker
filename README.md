@@ -2,11 +2,13 @@ English · [简体中文](README.zh-CN.md)
 
 # Reset Radar
 
-Track public **Codex** and **Antigravity** reset signals side by side in DeepSeek Harness. Both controls stay below the composer while you type. Click either service for its schedule, announcements and recent resets.
+Track **Codex** and **Antigravity** resets in the DeepSeek Harness status bar. Hover for both summaries. Click a service’s icon to see today’s status, the latest post and recent resets.
+
+**Reset Radar tracks public announcements.** Check your account to see whether your quota has reset and how much you have left.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/dock-dark.png">
-  <img src="assets/dock-light.png" alt="Codex and Antigravity beside the usage and context meters in the DSH composer" width="880">
+  <img src="assets/dock-light.png" alt="Reset Radar beside the usage and context meters in DeepSeek Harness" width="880">
 </picture>
 
 ## Install or upgrade
@@ -34,28 +36,41 @@ dsh plugin --profile web add .
 
 </details>
 
-## Reading the status bar
+For Claude Style, we recommend the tested 0.24.0 release. Version 0.21.5 can intermittently lose composer controls when sending the first message.
 
-| Signal | Meaning |
+## Using Reset Radar
+
+The status bar shows one or two monochrome icons. If only one service has news or an upcoming reset, only its icon appears. If both are quiet, the alphabetical default is Antigravity. Hover over either icon for both summaries.
+
+1. Forecasts due today with a known confidence come first, highest displayed percentage first.
+2. Next are today’s announcements, confirmed resets, reset cards and schedules due today without a score.
+3. Other pending schedules remain visible. Ties follow alphabetical order, Antigravity before Codex.
+
+| Indicator | Meaning |
 | --- | --- |
-| `≥99%` | The source reports a scheduled reset with a confidence value. The bar shows percentages that round to at least 80%. Lower values appear in the details. |
-| Planned | The source has a schedule without a qualifying percentage. |
-| Reset | A completion was reported today in your local time zone. Open the panel to check which models, plans or quota windows it covers. |
-| No ETA | There is no current schedule. |
-| Error | That service failed to refresh. The panel marks any cached records and shows a countdown if the service is rate limiting requests. |
+| Check at the lower right | The source confirmed a reset today in your local time zone. |
+| `67%` | The source’s confidence in the next reset, rounded to the nearest whole percent. All confidence levels appear, including for future dates. Even `100%` is still a forecast. |
+| Blue dot | The source lists a schedule without a confidence value. |
 
-In narrow spaces, secondary text gives way to icons, then names shorten to `Cdx` and `Agy`. A check means reset, a clock means planned, and a dash means no schedule. Hover for the full description. Passing a deadline alone never confirms a reset.
+A check and a percentage can appear together when another reset is scheduled after today’s completion. Expired forecasts and failed refreshes drop the percentage. Open the panel for times.
 
 | Codex in light mode | Antigravity in dark mode |
 | --- | --- |
-| [![Codex schedule, announcement and recent resets](assets/screenshot-light.jpg)](assets/screenshot-light.jpg) | [![Antigravity announcement with Gemini scope](assets/screenshot-dark.jpg)](assets/screenshot-dark.jpg) |
+| [![Codex reset schedule and recent events](assets/screenshot-light.jpg)](assets/screenshot-light.jpg) | [![Antigravity reset details for Gemini](assets/screenshot-dark.jpg)](assets/screenshot-dark.jpg) |
 
-The screenshots use a public snapshot from December 28, 2026 in the Asia/Shanghai time zone. Your local time zone is used at runtime.
+The screenshots use public data from December 28, 2026 in the Asia/Shanghai time zone. The plugin uses your local time.
 
-- **Switch services** by clicking the other side of the bar or the tabs in the panel. Left, Right, Home and End work on both controls. Escape closes the panel and returns focus. Tab enters the bar at your last selection.
-- **Read announcements** in the original language or the available translation. Expand longer posts and follow the author link to the original. Each service keeps its own language choice for the page session. History prefers completion or effective times. “Posted” identifies an announcement-only timestamp.
-- **Enable alerts** with the bell for each service. The first snapshot stays quiet. Subsequent updates can notify you of new completions today. An existing Codex permission is preserved on upgrade. Antigravity starts muted. Delivery depends on browser permission and system settings.
-- **Refresh** the selected service with the circular arrow. The visible page checks every ten minutes and rechecks data older than 60 seconds on focus, reconnect or opening the panel. Background polling requires an enabled bell and notification permission. Closing DSH stops polling.
+[Watch the switch in DSH](https://github.com/loshanvren/dsh-codex-reset-tracker/blob/master/assets/switch.gif)
+
+- **Switch services.** Click an icon in the bar to open that service. Click the other service’s icon at the top right for a circular reveal. Click again mid-transition to reverse it. The switch also supports Left, Right, Home and End. Reduced motion skips the animation. Refreshing keeps your current view open. Closing the panel restores the default order.
+- **Read today’s status.** “No reset today” means the source has no confirmed completion for your local day. Check the affected scope, such as Plus or Gemini. A reset card and an unknown result each have their own status.
+- **Read a post.** The latest related post appears below the status. Expand long text, follow the author link to the original or use the translation icon when a translation exists. The page remembers reading language separately for each service.
+- **Check times and history.** The footer labels the local time zone. Hover over a timestamp for UTC and, when supplied, the original Pacific time. Date-only schedules show just the date. “By” marks a deadline. History lists the newest event first and links to available records. “Posted” identifies an announcement when the completion time is unknown.
+- **Close the panel.** Press Esc, click outside or click the highlighted status icon again.
+- **Set alerts.** The bell controls the selected service. The first snapshot stays quiet. Later checks can notify you of newly reported completions for today. Existing Codex notification permissions carry over. Antigravity starts muted. Delivery depends on browser and system settings.
+- **Check the source.** Click the update time in the footer to visit the source. The refresh button checks only the selected service. If a request fails, the panel flags cached data. A countdown shows when you can retry after a rate limit.
+
+While the page is visible, both services refresh every ten minutes. When you open the panel, return to the page or reconnect, the plugin checks for data older than 60 seconds. Background polling requires both an enabled alert and notification permission. Closing DSH stops polling.
 
 ## Read-only tools
 
@@ -88,6 +103,6 @@ Override these keys in the `config` of the `codex-reset` entry. They apply to ag
 
 Thanks to [Did Codex Reset](https://didcodexreset.com/zh/api.html) and [Agy Reset](https://agyreset.com/zh/api) for public reset signals, linked posts and translations. Each API documents a shared limit of 60 requests per IP per hour. No API key is needed. The client requests status, looks up associated schedules when needed and may load author avatars from the respective site. Switching translations requires no API call.
 
-The plugin does not read personal quota or send chat content or account credentials. It stores the selected service, notification preferences and recent event identifiers locally. Public announcements can lag behind your account.
+The plugin does not read your quota or send chat content or account credentials. It stores notification preferences and recent event IDs locally. The selected service lasts only while the panel is open.
 
 [MIT](LICENSE) covers this code. Data, translations, original posts and profile images remain the property of their respective rights holders.

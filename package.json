@@ -2,7 +2,7 @@
   "name": "dsh-codex-reset-tracker",
   "version": "0.7.0",
   "type": "module",
-  "description": "Reset Radar for DeepSeek Harness tracks public Codex and Antigravity reset signals in one composer status bar, with notifications and read-only tools.",
+  "description": "Reset Radar shows public Codex and Antigravity reset forecasts and confirmations in the DeepSeek Harness status bar, with separate alerts and read-only tools.",
   "icon": "./icon.svg",
   "license": "MIT",
   "exports": {
@@ -22,6 +22,7 @@
     "CHANGELOG.md",
     "assets/icon-192.png",
     "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
     "screenshots.json",
     "assets/dock-light.png",
     "assets/dock-dark.png",

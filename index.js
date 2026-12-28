@@ -108,9 +108,9 @@ function pickPositiveInt(value, max) {
 }
 
 const RESET_TYPE_LEGEND =
-  'resetType legend: global = global reset (全体重置); ' +
-  'banked = banked reset card (重置卡); ' +
-  'global_and_banked = one event covering both kinds. ' +
+  'resetType legend: global = global reset (全局重置). ' +
+  'banked = banked reset (重置卡), a credit for later use. ' +
+  'global_and_banked = one event covering both types (全局重置 + 重置卡). ' +
   'A record\'s kind (reset_scheduled / reset_completed) is separate from its resetType. ' +
   'Check scope for affected plans, quota windows and models. Public signals do not report personal quota.';
 
@@ -161,7 +161,10 @@ function describeRecord(prefix, record) {
   if (record.kind === 'reset_scheduled' && record.scheduleState) bits.push(record.scheduleState);
   if (record.kind === 'reset_scheduled' && record.completedAt) bits.push(`completed ${record.completedAt}`);
   if (record.announcedAt) bits.push(`announced ${record.announcedAt}`);
-  if (typeof record.confidence === 'number') bits.push(`confidence ${record.confidence}`);
+  if (typeof record.confidence === 'number') {
+    const forecast = record.kind === 'reset_scheduled' && record.scheduleState === 'pending';
+    bits.push(`${forecast ? 'forecast' : 'signal'} confidence ${record.confidence}`);
+  }
   const lines = [bits.join(' · '), describeScope(record.scope)];
   const handle = record.author?.handle || record.source?.handle;
   if (handle) lines.push(`author: @${handle}`);
@@ -182,7 +185,7 @@ function renderResult(value, label, host) {
     : `${label} reset status (${host})`];
   if (value.meta?.generatedAt) lines.push(`snapshot generated at ${value.meta.generatedAt}`);
   if (data.currentTime) lines.push(`server query time: ${data.currentTime}`);
-  if (data.timeZone) lines.push(`schedule time zone: ${data.timeZone}`);
+  if (data.timeZone) lines.push(`date-only schedule time zone: ${data.timeZone}. Timestamps ending in Z are UTC.`);
   lines.push('', RESET_TYPE_LEGEND, '');
   if (records) {
     if (!data.items.length) lines.push('(no records on this page)');
