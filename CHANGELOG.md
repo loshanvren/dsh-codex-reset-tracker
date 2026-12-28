@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.7.1] - 2026-12-28
+
+### Changed
+
+- Show one status icon at all times. Switching services updates the mark, probability, confirmation, tooltip and accessible name together. Hover over the icon for both summaries.
+- Replace the switch arrows with a single service mark. Hover or focus it to reveal the destination name. The icon and name share a stationary click target.
+- Keep the selected service when the panel closes or DSH moves from an empty chat to a conversation. Fresh reports, changed or expired forecasts, local midnight and page reloads restore the default order.
+
+### Fixed
+
+- Keep the panel still when the percentage appears or disappears in a centered status bar.
+- Retain keyboard focus after a cancelled mouse press in WebKit.
+- Use an opaque panel on browsers that cannot reliably blur the content behind it.
+
 ## [0.7.0] - 2026-12-28
 
 ### Added
@@ -42,6 +56,7 @@
 
 - Show the linked Tibo announcement when the latest reset confirmation has no post of its own. A Banked reset can now update both the recent history and the post above it, with the completion time and publication time shown separately.
 
+[0.7.1]: https://github.com/loshanvren/dsh-codex-reset-tracker/releases/tag/v0.7.1
 [0.7.0]: https://github.com/loshanvren/dsh-codex-reset-tracker/releases/tag/v0.7.0
 [0.6.4]: https://github.com/loshanvren/dsh-codex-reset-tracker/releases/tag/v0.6.4
 [0.6.3]: https://github.com/loshanvren/dsh-codex-reset-tracker/releases/tag/v0.6.3

@@ -2,7 +2,7 @@ English · [简体中文](README.zh-CN.md)
 
 # Reset Radar
 
-Track **Codex** and **Antigravity** resets in the DeepSeek Harness status bar. Hover for both summaries. Click a service’s icon to see today’s status, the latest post and recent resets.
+Track **Codex** and **Antigravity** resets with a single DeepSeek Harness status icon. Hover for both summaries. Click to see today’s status, the latest post and recent resets for the current service.
 
 **Reset Radar tracks public announcements.** Check your account to see whether your quota has reset and how much you have left.
 
@@ -13,7 +13,7 @@ Track **Codex** and **Antigravity** resets in the DeepSeek Harness status bar. H
 
 ## Install or upgrade
 
-Requires DeepSeek Harness 0.2.1-rc.1 or later. Search for `dsh-codex-reset-tracker` in [DSHMarket](https://awesome-dsh-plugin.com/p/loshanvren/dsh-codex-reset-tracker/) and choose Install or Update. You can also install the release directly. Substitute your DSH profile name for `web` if necessary.
+Requires DeepSeek Harness 0.2.1-rc.1 or later. Look for `dsh-codex-reset-tracker` in [DSHMarket](https://awesome-dsh-plugin.com/p/loshanvren/dsh-codex-reset-tracker/). For an existing install, select Update next to the original package name under Installed. DSH displays the plugin as **Reset Radar**. You can also install the release directly. Substitute your DSH profile name for `web` if necessary.
 
 ```sh
 dsh plugin --profile web add -w "https://github.com/loshanvren/dsh-codex-reset-tracker/releases/latest/download/dsh-codex-reset-tracker.tgz"
@@ -40,11 +40,15 @@ For Claude Style, we recommend the tested 0.24.0 release. Version 0.21.5 can int
 
 ## Using Reset Radar
 
-The status bar shows one or two monochrome icons. If only one service has news or an upcoming reset, only its icon appears. If both are quiet, the alphabetical default is Antigravity. Hover over either icon for both summaries.
+**The status bar shows only the current service.** Switch from a 99% Codex forecast to an Antigravity feed with no schedule and you see just the Antigravity mark. Switch back to see 99% again. Even when both services confirm a reset, the bar shows a single mark with its own check.
+
+The following rules determine which service you see first.
 
 1. Forecasts due today with a known confidence come first, highest displayed percentage first.
 2. Next are today’s announcements, confirmed resets, reset cards and schedules due today without a score.
-3. Other pending schedules remain visible. Ties follow alphabetical order, Antigravity before Codex.
+3. Other pending schedules come next. Ties and quiet days follow alphabetical order, Antigravity before Codex.
+
+Closing and reopening the panel keeps your choice. A new bulletin, a forecast change or expiry, local midnight or reloading the page restores the priority order. Updates wait until you close the panel before changing the service you are reading.
 
 | Indicator | Meaning |
 | --- | --- |
@@ -62,7 +66,7 @@ The screenshots use public data from December 28, 2026 in the Asia/Shanghai time
 
 [Watch the switch in DSH](https://github.com/loshanvren/dsh-codex-reset-tracker/blob/master/assets/switch.gif)
 
-- **Switch services.** Click an icon in the bar to open that service. Click the other service’s icon at the top right for a circular reveal. Click again mid-transition to reverse it. The switch also supports Left, Right, Home and End. Reduced motion skips the animation. Refreshing keeps your current view open. Closing the panel restores the default order.
+- **Switch services.** Hover over the mark at the top right to reveal the other service’s name. Click the mark or the name for a circular reveal. Click again mid-transition to reverse it. The switch also supports Left, Right, Home and End. Reduced motion skips the animation.
 - **Read today’s status.** “No reset today” means the source has no confirmed completion for your local day. Check the affected scope, such as Plus or Gemini. A reset card and an unknown result each have their own status.
 - **Read a post.** The latest related post appears below the status. Expand long text, follow the author link to the original or use the translation icon when a translation exists. The page remembers reading language separately for each service.
 - **Check times and history.** The footer labels the local time zone. Hover over a timestamp for UTC and, when supplied, the original Pacific time. Date-only schedules show just the date. “By” marks a deadline. History lists the newest event first and links to available records. “Posted” identifies an announcement when the completion time is unknown.
@@ -103,6 +107,6 @@ Override these keys in the `config` of the `codex-reset` entry. They apply to ag
 
 Thanks to [Did Codex Reset](https://didcodexreset.com/zh/api.html) and [Agy Reset](https://agyreset.com/zh/api) for public reset signals, linked posts and translations. Each API documents a shared limit of 60 requests per IP per hour. No API key is needed. The client requests status, looks up associated schedules when needed and may load author avatars from the respective site. Switching translations requires no API call.
 
-The plugin does not read your quota or send chat content or account credentials. It stores notification preferences and recent event IDs locally. The selected service lasts only while the panel is open.
+The plugin does not read your quota or send chat content or account credentials. It stores notification preferences and recent event IDs locally. Your service selection stays in memory on this page and clears on reload.
 
 [MIT](LICENSE) covers this code. Data, translations, original posts and profile images remain the property of their respective rights holders.

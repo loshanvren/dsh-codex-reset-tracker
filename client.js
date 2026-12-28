@@ -449,6 +449,12 @@ window.__ModuleLoader__.load({
       return !Number.isFinite(posted) || posted <= Date.parse(time.value);
     }
 
+    function forecastPercent(confidence) {
+      // Decimal half steps such as 0.145 can fall just below 14.5 in binary.
+      return Number.isFinite(confidence) && confidence >= 0 && confidence <= 1
+        ? Math.round((confidence + Number.EPSILON) * 100) : null;
+    }
+
     // Today's answer and the forecast describe two distinct questions.
     // Suppress a covered prediction only when every affected type is complete.
     function reportedVerdict(data, now) {
@@ -479,10 +485,7 @@ window.__ModuleLoader__.load({
       const targetAt = scheduleExpiry(next);
       const currentAt = Number.isFinite(now) ? now : Date.parse(data.currentTime || '');
       if (Number.isFinite(targetAt) && targetAt < currentAt) return daily;
-      const confidence = next.confidence;
-      // Decimal half steps such as 0.145 can fall just below 14.5 in binary.
-      const percent = Number.isFinite(confidence) && confidence >= 0 && confidence <= 1
-        ? Math.round((confidence + Number.EPSILON) * 100) : null;
+      const percent = forecastPercent(next.confidence);
       return { ...daily, percent, scheduled: true, type: type || 'unknown' };
     }
 
@@ -812,6 +815,20 @@ window.__ModuleLoader__.load({
       };
     }
 
+    // Compare public event fields only. Refresh timestamps, translated copy
+    // and transient network failures must not reset a manual selection.
+    function bulletinKey(data) {
+      const event = row => row && [
+        row.id, row.signalId, row.kind, row.resetType, row.announcedAt, row.completedAt, row.effectiveAt,
+        row.scope?.plans, row.scope?.windows, row.scope?.modelScope, row.scope?.modelIds,
+        relatedRecordIds(row), row.completionRecordId,
+      ];
+      const next = data.nextScheduled;
+      return JSON.stringify([event(data.latestGlobal), event(data.latestBanked), event(next),
+        next && [next.scheduleWindow?.startAt, next.scheduleWindow?.endAt,
+          next.scheduleConstraint, next.schedulePrecision, next.scheduleState, forecastPercent(next.confidence)]]);
+    }
+
     function createFeed(provider) {
       const statusStore = createStore({ phase: 'loading', entry: null, error: null, lang: null, retryAt: 0 });
       const relatedSchedulesStore = createStore([]);
@@ -866,9 +883,15 @@ window.__ModuleLoader__.load({
           if (inflight !== request) return;
           if (request.signal.aborted || !isStatusSnapshot(fresh.data)) throw new Error('Invalid status');
           request.finish();
-          const retryAt = Math.max(rateLimitUntil(fresh.rate), statusStore.getSnapshot().retryAt);
+          const previous = statusStore.getSnapshot();
+          const retryAt = Math.max(rateLimitUntil(fresh.rate), previous.retryAt);
+          const key = bulletinKey(fresh.data);
+          // The first reply establishes a baseline. It may arrive after the
+          // user has already switched to the service that is still loading.
+          const revision = previous.entry ? previous.entry.revision + Number(previous.entry.key !== key) : 0;
           statusStore.set({
-            phase: 'ready', entry: { ...fresh, lang: requestedLang }, error: null, lang: requestedLang, retryAt,
+            phase: 'ready', entry: { ...fresh, lang: requestedLang, key, revision },
+            error: null, lang: requestedLang, retryAt,
           });
           void refreshRelatedSchedules(fresh.data);
           await observeResetCompletion(fresh.data, requestedLang, request.signal);
@@ -1095,17 +1118,21 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
 .dcr-dock-button[aria-expanded=true]{color:var(--dcr-ink)}
 .dcr-brand{position:relative;display:grid;place-items:center;width:16px;height:16px;flex:none}
 .dcr-brand>svg:not(.dcr-check),.dcr-brand-color{position:absolute;inset:0;width:100%;height:100%;transition:opacity .17s}
-.dcr-card .dcr-brand>svg{opacity:0}
+.dcr-card .dcr-brand>svg,.dcr-dock-button[aria-expanded=true] .dcr-brand>svg:not(.dcr-check){opacity:0}
 .dcr-dock-button .dcr-brand{width:15px;height:15px;animation:dcr-glyph-in .23s var(--dcr-ease)}
-
-.dcr-dock-button:not(:only-child){padding-inline:4px}
-.dcr-chip-probability{font-size:11.5px;margin-left:4px;letter-spacing:-.028em;white-space:nowrap}
+.dcr-dock-button .dcr-brand-color{opacity:0}
+.dcr-dock-button[aria-expanded=true] .dcr-brand-color{opacity:1}
+.dcr-score{display:block;flex:none;overflow:hidden}
+.dcr-chip-probability{
+  display:block;width:max-content;font-size:11.5px;padding-left:4px;letter-spacing:-.028em;white-space:nowrap;
+  animation:dcr-score-in .23s ease-out
+}
 .dcr-brand .dcr-check{
   width:11px;height:11px;position:absolute;bottom:-3px;right:-4px;color:#188650;
   border-radius:50%;box-shadow:0 0 0 1px var(--dsw-alias-bg-layer-1,var(--dcr-tip))
 }
-.dcr-card .dcr-brand-color{mask-size:100% 100%;background:linear-gradient(160deg,#9084fa,#305aff)}
-.dcr-card [data-brand=antigravity] .dcr-brand-color{background:conic-gradient(from 230deg at 52% 61%,#357bff 0%,#40b66a 24%,#fbbc04 35%,#eb4335 47%,#4285ff 64%,#357bff)}
+.dcr-brand-color{mask-size:100% 100%;background:linear-gradient(160deg,#9084fa,#305aff)}
+.dcr-brand[data-brand=antigravity] .dcr-brand-color{background:conic-gradient(from 230deg at 52% 61%,#357bff 0%,#40b66a 24%,#fbbc04 35%,#eb4335 47%,#4285ff 64%,#357bff)}
 .dcr-brand[data-dot]::after{
   content:"";width:5px;height:5px;position:absolute;top:-1px;right:-2px;border-radius:50%;
   background:var(--dcr-accent);box-shadow:0 0 0 1px var(--dsw-alias-bg-layer-1,var(--dcr-tip))
@@ -1116,17 +1143,22 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
 .dcr-status-button{opacity:var(--dsh-claude-footer-ink-opacity,.86);color:var(--dcr-ink)}
 .dcr-status-button:is(:hover,[aria-expanded=true],:focus-visible){opacity:1}
 @keyframes dcr-glyph-in{from{transform:scale(.76);opacity:.4}to{transform:none;opacity:1}}
+@keyframes dcr-score-in{0%,42%{opacity:0}to{opacity:1}}
 
 /* The pointer stays aligned with the originating button when clamped at either edge. */
 .dcr-card{
   position:fixed;z-index:2147483000;display:flex;flex-direction:column;width:min(324px,100vw - 16px);
   max-height:calc(100dvh - 16px);padding:0;border:0;border-radius:17px;
   font-size:13px;line-height:1.42;letter-spacing:normal;color:var(--dcr-ink);text-align:start;
-  background:var(--dcr-surface);-webkit-backdrop-filter:saturate(170%) blur(35px);backdrop-filter:saturate(170%) blur(35px);
+  background:var(--dcr-tip);
   box-shadow:var(--dcr-shadow),0 0 0 .5px var(--dcr-edge);
   transform-origin:var(--anchor) calc(100% + 12px);--dcr-dy:8px;
   --dcr-slide:.355s cubic-bezier(.23,.82,.24,1);
   transition:opacity .145s ease-out,transform .33s cubic-bezier(.19,1.06,.31,1);
+}
+/* Prefixed-only WebKit can expose legible host text through a fixed portal. */
+@supports (backdrop-filter:blur(1px)){
+  .dcr-card{background:var(--dcr-surface);backdrop-filter:saturate(170%) blur(35px)}
 }
 .dcr-card[data-side=below]{transform-origin:var(--anchor) -12px;--dcr-dy:-8px}
 .dcr-card[data-side=compact]{transform-origin:50% 50%;--dcr-dy:0px}
@@ -1159,16 +1191,44 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
 .dcr-service-name[aria-hidden=true]{opacity:0}
 .dcr-card button.dcr-provider-switch{
   position:relative;cursor:pointer;flex:none;display:grid;place-items:center;isolation:isolate;
-  margin:0 -2px 0 auto;padding:0;width:36px;height:36px;border-radius:50%;corner-shape:round;
+  margin:0 -3px 0 auto;padding:0;width:36px;height:36px;border-radius:50%;corner-shape:round;
   color:var(--dcr-muted);touch-action:manipulation
 }
-.dcr-card .dcr-provider-switch .dcr-brand{width:16px;height:16px}
-.dcr-loop{
-  position:absolute;inset:0;width:36px;height:36px;opacity:.62;pointer-events:none;
-  transition:transform .38s cubic-bezier(.22,.72,.1,1),opacity .2s
+.dcr-card button.dcr-provider-switch:is(:enabled:hover,:active){background-color:transparent;scale:1}
+.dcr-card button.dcr-provider-switch:focus-visible{outline:none}
+.dcr-card:not([data-pointer=true]) .dcr-provider-switch:focus .dcr-switch-face{outline:1.5px solid var(--dcr-accent);outline-offset:1.5px}
+/* Only the caption grows left. The pointer and the flight destination stay put. */
+.dcr-switch-face{
+  position:absolute;right:3px;top:3px;display:grid;grid-template-columns:0fr 30px;
+  align-items:center;width:max-content;height:30px;border-radius:15px;corner-shape:round;
+  background:color-mix(in srgb,var(--dcr-ink) 4.5%,transparent);
+  box-shadow:inset 0 0 0 .5px color-mix(in srgb,var(--dcr-ink) 6%,transparent);
+  transition:grid-template-columns .24s var(--dcr-ease),background-color .2s
 }
-.dcr-provider-switch:hover .dcr-loop{opacity:.93;transform:rotate(23deg)}
-.dcr-provider-switch:active .dcr-loop{transform:rotate(30deg) scale(.92)}
+.dcr-card .dcr-switch-face .dcr-brand{justify-self:center;width:17px;height:17px}
+.dcr-switch-label{
+  min-width:0;overflow:hidden;white-space:nowrap;opacity:0;transition:opacity .09s;
+  color:var(--dcr-ink);font-size:12px;font-weight:500;letter-spacing:-.01em;line-height:18px
+}
+.dcr-switch-label>span{display:block;width:max-content;padding:0 1px 0 11px}
+.dcr-provider-switch .dcr-brand-color{transition:scale .25s var(--dcr-ease)}
+.dcr-provider-switch:active .dcr-brand-color{scale:.89;transition-duration:.08s}
+@media (min-width:287px){
+  .dcr-card:not([data-pointer=true]) .dcr-provider-switch:focus .dcr-switch-face,
+  .dcr-provider-switch[data-peek=true] .dcr-switch-face{
+    grid-template-columns:1fr 30px;
+    background-color:color-mix(in srgb,var(--dcr-ink) 7%,transparent);
+    transition:grid-template-columns .36s var(--dcr-ease) .09s,background-color .18s
+  }
+  .dcr-card:not([data-pointer=true]) .dcr-provider-switch:focus .dcr-switch-label,
+  .dcr-provider-switch[data-peek=true] .dcr-switch-label{
+    opacity:1;transition:opacity .16s ease-out .17s
+  }
+}
+/* Press the glyph, never shrink the hit area under the pointer. */
+.dcr-provider-switch:active .dcr-switch-face{
+  background-color:color-mix(in srgb,var(--dcr-ink) 12%,transparent)
+}
 .dcr-transit{
   visibility:hidden;position:absolute;inset:0;overflow:hidden;border-radius:inherit;pointer-events:none;
   z-index:4;contain:layout paint;user-select:none
@@ -1254,8 +1314,8 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
 .dcr-error-text{font-size:12px;color:var(--dcr-muted)}
 .dcr-card button.dcr-btn{font-size:12px;color:var(--dcr-accent);min-height:28px;padding-inline:7px}
 @media(max-width:480px){
-  .dcr-dock-button,.dcr-dock-button:not(:only-child){padding-inline:4px}
-  .dcr-chip-probability{font-size:11px;margin-left:3px}
+  .dcr-dock-button{padding-inline:4px}
+  .dcr-chip-probability{font-size:11px;padding-left:3px}
 }
 @media(max-width:340px){
   .dcr-card .dcr-reset-heading{font-size:18px}
@@ -1279,11 +1339,11 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
 @media(prefers-reduced-transparency:reduce){.dcr-card{background:var(--dcr-tip);backdrop-filter:none}}
 @media(forced-colors:active){
   .dcr-card,.dcr-provider-switch{outline:1px solid ButtonText}
-  .dcr-card .dcr-brand-color{display:none}
-  .dcr-card .dcr-brand>svg{opacity:1}
+  .dcr-brand-color{display:none}
+  .dcr-card .dcr-brand>svg,.dcr-dock-button[aria-expanded=true] .dcr-brand>svg:not(.dcr-check){opacity:1}
+  .dcr-dock-button[aria-expanded=true]{outline:1px solid Highlight}
 }
-.dcr-brand:has(.dcr-check)+.dcr-chip-probability{margin-left:7px}
-.dcr-dock-button:not(:only-child):has(.dcr-check):has(.dcr-chip-probability){padding-inline:2.5px}
+.dcr-brand:has(.dcr-check)+.dcr-score .dcr-chip-probability{padding-left:7px}
 
 `;
 
@@ -1737,6 +1797,8 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
     }
 
     const providerList = Object.values(PROVIDERS);
+    // Shared by the empty and active conversation slots on this page only.
+    const sourceChoice = createStore(null);
 
     // Today’s scored forecast leads, followed by same-day news (including
     // completions). Retain later schedules without letting them jump the queue.
@@ -1761,8 +1823,11 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
       rank.sort((a, b) => a.tier - b.tier || b.percent - a.percent ||
         a.provider.label.localeCompare(b.provider.label, 'en'));
       const order = rank.map(row => row.provider);
-      const visible = rank.filter(row => row.tier < 3).map(row => row.provider);
-      return { order, visible: visible.length ? visible : order.slice(0, 1) };
+      const revisions = providerList.map(({ id }) => {
+        const entry = statuses[id].entry;
+        return [entry?.revision ?? 0, scheduleExpiry(entry?.data.nextScheduled) < now];
+      });
+      return { order, revision: JSON.stringify([today, ...revisions]) };
     }
 
     function stepSource(event, current, order, onSelect) {
@@ -1842,6 +1907,7 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
     }
 
     function ServiceHeader({ selected, signals, order, onSelect, t, panelId }) {
+      const [peek, setPeek] = useState(null);
       const next = order[(order.findIndex(item => item.id === selected) + 1) % order.length];
       const label = t('switchProvider', { provider: next.label });
       const summary = signals[next.id].detail || signals[next.id].text;
@@ -1854,13 +1920,18 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
           }, item.label))),
         h('button', {
           type: 'button', className: 'dcr-provider-switch', 'data-target': next.id,
-          title: label + '\n' + summary, 'aria-label': label, 'aria-description': summary,
-          'aria-controls': panelId + '-feeds', onClick: () => onSelect(next.id),
-          onKeyDown: event => stepSource(event, selected, order, onSelect),
+          'aria-label': label, 'aria-description': summary,
+          'aria-controls': panelId + '-feeds', 'data-peek': peek === next.id,
+          onPointerEnter: event => { if (event.pointerType !== 'touch') setPeek(next.id); },
+          onPointerLeave: () => setPeek(null),
+          // WebKit drops focus on a cancelled mouse press without this.
+          onMouseDown: event => { if (event.button === 0) event.preventDefault(); },
+          onClick: () => { setPeek(null); onSelect(next.id); },
+          onKeyDown: event => stepSource(event, selected, order, id => { setPeek(null); onSelect(id); }),
         },
-        h(ProviderGlyph, { id: next.id, colored: true }),
-        h('svg', { className: 'dcr-loop', viewBox: '0 0 36 36', ...strokeProps, strokeWidth: 1.25, 'aria-hidden': true },
-          h('path', { d: 'M5 12.5a14.1 14.1 0 0 1 23.9-3.45m-.4-4.55.5 4.7-4.7.1M31 23.5A14.1 14.1 0 0 1 7.1 26.95m.4 4.55L7 26.8l4.7-.1' }))),
+        h('span', { className: 'dcr-switch-face', 'aria-hidden': true },
+          h('span', { className: 'dcr-switch-label' }, h('span', null, next.label)),
+          h(ProviderGlyph, { id: next.id, colored: true }))),
       );
     }
 
@@ -1944,9 +2015,11 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
       const sign = from === 'codex' ? 1 : -1;
       fly(from, primary, target, 11 * sign, -4);
       fly(to, target, primary, -10 * sign, 1);
-      const end = find('.dcr-provider-switch').matches(':hover') ? 23 : 0;
-      run(find('.dcr-loop'), [{ transform: 'rotate(' + (end - 180) + 'deg) scale(.92)' },
-        { transform: 'rotate(' + end + 'deg)' }], 'cubic-bezier(.24,.62,.14,1)');
+      run(find('.dcr-switch-face'), [
+        { opacity: 1 }, { opacity: .15, offset: .33 },
+        { opacity: .15, offset: .62 }, { opacity: 1 },
+      ]);
+      hold(find('.dcr-switch-label'), { opacity: 0 });
       const cancel = () => {
         clock.onfinish = null;
         effects.forEach(effect => effect.cancel());
@@ -2034,6 +2107,24 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
     function DockButton({ provider, signals, open, statusRow, panelId, onOpen, t }) {
       const { id, label } = provider;
       const signal = signals[id];
+      const scoreRef = useRef(null);
+      const lastWidth = useRef(null);
+      // Only interpolate the space. Never carry a previous percentage over
+      // to the next service, even for one frame of an interrupted switch.
+      useLayoutEffect(() => {
+        const score = scoreRef.current;
+        if (!score) return;
+        const end = score.firstElementChild?.getBoundingClientRect().width || 0;
+        const previous = lastWidth.current;
+        lastWidth.current = end;
+        if (!score.animate || previous === null || previous === end) return;
+        const running = score.getAnimations();
+        const start = running.length ? score.getBoundingClientRect().width : previous;
+        running.forEach(animation => animation.cancel());
+        if (!open || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+        score.animate([{ width: start + 'px' }, { width: end + 'px' }],
+          { duration: 240, easing: 'cubic-bezier(.19,1,.22,1)' });
+      }, [open, signal.chance, signal.confirmed]);
       const descriptions = [provider, ...providerList.filter(item => item !== provider)].map(item =>
         t('statusOf', { provider: item.label }) + ' · ' + (signals[item.id].detail || signals[item.id].text));
       const dot = ['scheduled', 'error'].includes(signal.kind) ? signal.kind : undefined;
@@ -2048,9 +2139,10 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
         // WebKit may focus the host's composer between mousedown and
         // click, closing the menu just before the same click reopens it.
         onMouseDown: event => { if (event.button === 0) event.preventDefault(); },
-        onClick: () => onOpen(id),
-      }, h(ProviderGlyph, { id, dot, checked: signal.confirmed }),
-      signal.chance ? h('span', { className: 'dcr-chip-probability' }, signal.chance) : null);
+        onClick: event => onOpen(event?.detail > 0),
+      }, h(ProviderGlyph, { key: id, id, dot, checked: signal.confirmed, colored: true }),
+      h('span', { className: 'dcr-score', ref: scoreRef },
+        signal.chance ? h('span', { key: id, className: 'dcr-chip-probability' }, signal.chance) : null));
     }
 
     function useDockTime(open, codex, antigravity) {
@@ -2117,9 +2209,9 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
       useSyncExternalStore(subscribeLocale, getLocaleSnapshot);
       const localeId = localeIdOf(locale);
       const lang = siteLangOf(localeId);
-      // Choosing the back face is local to the open menu. Never remember it
-      // over tomorrow's first notification or a new forecast.
-      const [choice, chooseSource] = useState(null);
+      const choice = useSyncExternalStore(sourceChoice.subscribe, sourceChoice.getSnapshot);
+      const [reading, setReading] = useState(null);
+      const [pointer, setPointer] = useState(false);
       const statuses = {
         codex: useSyncExternalStore(feeds.codex.statusStore.subscribe, feeds.codex.statusStore.getSnapshot),
         antigravity: useSyncExternalStore(feeds.antigravity.statusStore.subscribe, feeds.antigravity.statusStore.getSnapshot),
@@ -2144,8 +2236,14 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
         codex: dockSignal(statuses.codex, t, now, localeId),
         antigravity: dockSignal(statuses.antigravity, t, now, localeId),
       };
-      const { order, visible: buttons } = orderedProviders(statuses, signals, now);
-      const selected = (open || position) && choice ? choice : order[0].id;
+      const { order, revision } = orderedProviders(statuses, signals, now);
+      const chooseSource = id => {
+        setReading(id);
+        sourceChoice.set({ id, revision });
+      };
+      // New reports determine the default, but cannot interrupt an open post.
+      const preferred = choice?.revision === revision ? choice.id : order[0].id;
+      const selected = (open || position) && reading ? reading : preferred;
       const provider = PROVIDERS[selected];
       const status = statuses[selected];
       const feed = feeds[selected];
@@ -2173,10 +2271,8 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
 
       const closeToTrigger = useCallback(() => {
         setOpen(false);
-        const button = triggerRef.current?.querySelector('[data-provider="' + selected + '"]') ||
-          triggerRef.current?.querySelector('button');
-        button?.focus({ preventScroll: true });
-      }, [selected]);
+        triggerRef.current?.querySelector('button')?.focus({ preventScroll: true });
+      }, []);
 
       // Focus only after portal layout. Conceal the exiting menu from keyboard navigation.
       const positioned = position !== null;
@@ -2222,6 +2318,7 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
           const cleanup = setTimeout(() => setPosition(null), 165);
           return () => clearTimeout(cleanup);
         }
+        let placement;
         const updatePosition = () => {
           const trigger = triggerRef.current;
           const panel = panelRef.current;
@@ -2232,11 +2329,16 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
           const width = Math.max(1, Math.min(324, viewportWidth - 16));
           const maxLeft = leftEdge + viewportWidth - width - 16;
           const rect = trigger.getBoundingClientRect();
-          const origin = statusRow ? rect.right - width + 10 : rect.left - 10;
-          const left = Math.max(leftEdge, Math.min(origin, maxLeft));
-          const button = trigger.querySelector('[data-provider="' + selected + '"]') || trigger.querySelector('button');
-          const pin = button?.getBoundingClientRect() || rect;
-          const anchor = Math.max(20, Math.min(width - 20, pin.left + pin.width / 2 - left));
+          // DSH centers the row and Claude Style right-aligns it. If only
+          // the score changes width, move the tip, not the user's target.
+          const center = rect.left + rect.width / 2;
+          if (!placement || placement.viewportWidth !== viewportWidth ||
+              Math.abs(center - placement.center) > Math.abs(rect.width - placement.width) / 2 + .5) {
+            const origin = statusRow ? rect.right - width + 10 : rect.left - 10;
+            placement = { viewportWidth, center, width: rect.width, origin };
+          }
+          const left = Math.max(leftEdge, Math.min(placement.origin, maxLeft));
+          const anchor = Math.max(20, Math.min(width - 20, center - left));
           const inset = parseFloat(getComputedStyle(panel).getPropertyValue('--dsh-frame-overlay-top')) || 0;
           const minTop = (viewport?.offsetTop ?? 0) + Math.max(8, inset);
           const bottom = (viewport?.offsetTop ?? 0) + (viewport?.height ?? window.innerHeight) - 8;
@@ -2274,24 +2376,22 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
           viewport?.removeEventListener('scroll', updatePosition);
           observer?.disconnect();
         };
-      }, [open, statusRow, selected, signals.codex.kind, signals.antigravity.kind, signals.codex.chance, signals.antigravity.chance]);
+      }, [open, statusRow]);
 
-      const single = buttons.length === 1;
-      const onOpen = (id) => {
-        if (open && (single || selected === id)) {
+      const onOpen = mouse => {
+        if (open) {
           closeToTrigger();
           return;
         }
-        chooseSource(id);
+        setPointer(mouse);
+        setReading(selected);
         setOpen(true);
       };
+      // Preserve the actual button across changes, including while it has
+      // keyboard focus. Its mark, text, tooltip and accessible name agree.
       const trigger = h('div', {
         ref: triggerRef, className: statusRow ? 'dcr-dock dcr-status-row' : 'dcr-dock',
-        role: 'group', 'aria-label': t('title'),
-      }, ...buttons.map(item => h(DockButton, {
-        key: item.id, provider: item, signals,
-        open: open && (single || selected === item.id), statusRow, panelId, onOpen, t,
-      })));
+      }, h(DockButton, { provider, signals, open, statusRow, panelId, onOpen, t }));
 
       const source = t('dataSource') + ' · ' + provider.label;
       const sourceTitle = [source, t('localTimeZone', { zone: resolveSummaryTimeZone(data?.timeZone) || '-' }),
@@ -2302,6 +2402,9 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
         : source);
       const menu = (open || position) ? h('section', {
         ref: panelRef, id: panelId, className: 'dcr-card', role: 'dialog', 'aria-hidden': !open,
+        'data-pointer': pointer,
+        onPointerDownCapture: () => setPointer(true),
+        onKeyDownCapture: () => setPointer(false),
         'aria-label': t('title'), 'data-provider': selected, 'data-side': position?.side, style: position?.style,
       },
       h(ServiceHeader, { selected, signals, order, onSelect: chooseSource, t, panelId }),

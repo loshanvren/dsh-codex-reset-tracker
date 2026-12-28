@@ -923,25 +923,34 @@ test('compact history sorts by completion time and keeps both accessible type la
   assert.ok(joinedRows.every(row => row.props.title.includes('全局重置 + 重置卡')));
 });
 
-test('one labeled group holds both keyboard-accessible icons when both feeds have signals', async () => {
-  const c = client();
-  await loadFeeds(c, fixture, antigravityStatus());
+test('one accessible status button follows the open face even with two live signals', async () => {
   for (const [localeId, title] of [['zh-CN', '重置雷达'], ['en', 'Reset Radar']]) {
-    const docks = withClass(c.renderDock(localeId), 'dcr-dock');
-    assert.equal(docks.length, 1);
-    assert.equal(docks[0].props.role, 'group');
-    assert.equal(docks[0].props['aria-label'], title);
-    const controls = dockButtons(docks[0]);
-    assert.deepEqual(controls.map(n => n.props['data-provider']), ['antigravity', 'codex']);
-    for (const control of controls) {
-      assert.equal(control.tag, 'button');
-      assert.equal(control.props.type, 'button');
-      assert.equal(control.props.tabIndex ?? 0, 0);
-      assert.equal(control.props['aria-haspopup'], 'dialog');
-      assert.ok(byClass(control, 'dcr-brand'));
-      assert.equal(byClass(control, 'dcr-brand-color'), undefined);
+    const c = client();
+    await loadFeeds(c, fixture, antigravityStatus());
+    const render = () => c.renderDock(localeId);
+    const paths = [];
+    dockButton(render()).props.onClick();
+    for (const id of ['antigravity', 'codex']) {
+      const tree = render();
+      const docks = withClass(tree, 'dcr-dock');
+      assert.equal(docks.length, 1);
+      const controls = dockButtons(docks[0]);
+      assert.equal(controls.length, 1);
+      const [button] = controls;
+      assert.equal(button.tag, 'button');
+      assert.equal(button.props.type, 'button');
+      assert.equal(button.props.tabIndex ?? 0, 0);
+      assert.equal(button.props['aria-haspopup'], 'dialog');
+      assert.equal(button.props['aria-expanded'], true);
+      assert.ok(button.props['aria-label'].startsWith(title));
+      assert.equal(button.props['data-provider'], id);
+      assert.equal(activePanel(tree).props['data-provider'], id);
+      assert.equal(withClass(button, 'dcr-brand').length, 1);
+      assert.equal(byClass(button, 'dcr-brand').props['data-brand'], id);
+      paths.push(descendants(button).find(n => n.tag === 'path').props.d);
+      byClass(tree, 'dcr-provider-switch').props.onClick();
     }
-    assert.notEqual(...controls.map(button => descendants(button).find(n => n.tag === 'path').props.d));
+    assert.notEqual(...paths);
   }
 });
 
@@ -1298,19 +1307,28 @@ function scheduledToday(confidence, changes = {}) {
     scheduleWindow: null, confidence, ...changes });
 }
 
-test('today’s probabilities lead in descending display order, including zero and rounded ties', async () => {
-  const c = client();
-  const rows = () => dockButtons(c.renderDock()).map(n => [n.props['data-provider'], visibleText(n)]);
-  await loadFeeds(c, scheduledToday(.95), scheduledToday(.72));
-  assert.deepEqual(rows(), [['codex', '95%'], ['antigravity', '72%']]);
-  await loadFeeds(c, scheduledToday(.724), scheduledToday(.716));
-  assert.deepEqual(rows(), [['antigravity', '72%'], ['codex', '72%']]);
-  await loadFeeds(c, scheduledToday(0), antigravityStatus());
-  assert.deepEqual(rows(), [['codex', '0%'], ['antigravity', '']]);
-  assert.equal(hasCheck(dockButton(c.renderDock(), 'antigravity')), true);
-  await loadFeeds(c, scheduledToday(0), scheduledToday(null));
-  assert.deepEqual(rows(), [['codex', '0%'], ['antigravity', '']]);
-  assert.equal(dotOf(dockButton(c.renderDock(), 'antigravity')), 'scheduled');
+test('the one status slot defaults to the highest displayed probability today, including zero and rounded ties', async () => {
+  for (const [codex, agy, expected] of [
+    [scheduledToday(.95), scheduledToday(.72), [['codex', '95%'], ['antigravity', '72%']]],
+    [scheduledToday(.724), scheduledToday(.716), [['antigravity', '72%'], ['codex', '72%']]],
+    [scheduledToday(0), antigravityStatus(), [['codex', '0%'], ['antigravity', '', true]]],
+    [scheduledToday(0), scheduledToday(null), [['codex', '0%'], ['antigravity', '', false, 'scheduled']]],
+  ]) {
+    const c = client();
+    await loadFeeds(c, codex, agy);
+    for (const [id, score, check = false, dot] of expected) {
+      const tree = c.renderDock();
+      assert.equal(dockButtons(tree).length, 1);
+      const button = dockButton(tree);
+      assert.equal(button.props['data-provider'], id);
+      assert.equal(visibleText(button), score);
+      assert.equal(hasCheck(button), check);
+      assert.equal(dotOf(button), dot);
+      if (!button.props['aria-expanded']) button.props.onClick();
+      byClass(c.renderDock(), 'dcr-provider-switch').props.onClick();
+    }
+    assert.equal(c.requests.length, 2);
+  }
 });
 
 test('the date window starts today even when its exclusive end is tomorrow', async () => {
@@ -1332,18 +1350,18 @@ test('same-day messages and completions share a tier ahead of older future sched
   const completed = completedToday();
   completed.data.nextScheduled = null;
   await loadFeeds(c, completed, future);
-  assert.deepEqual(providers(), ['codex', 'antigravity']);
+  assert.deepEqual(providers(), ['codex']);
   await loadFeeds(c, completed, antigravityStatus());
-  assert.deepEqual(providers(), ['antigravity', 'codex']);
+  assert.deepEqual(providers(), ['antigravity']);
   await loadFeeds(c, fixture, future);
-  assert.deepEqual(providers(), ['codex', 'antigravity']);
+  assert.deepEqual(providers(), ['codex']);
   for (const effectiveAt of [null, 'invalid']) {
     const undated = scheduledToday(.95, { effectiveAt });
     await loadFeeds(c, undated, scheduledToday(.12));
-    assert.deepEqual(providers(), ['antigravity', 'codex']);
-    assert.equal(visibleText(dockButton(c.renderDock(), 'codex')), '95%');
+    assert.deepEqual(providers(), ['antigravity']);
+    assert.match(dockButton(c.renderDock()).props.title, /Codex .*95%/);
     await loadFeeds(c, undated, future);
-    assert.deepEqual(providers(), ['codex', 'antigravity']);
+    assert.deepEqual(providers(), ['codex']);
   }
 });
 
@@ -1385,7 +1403,9 @@ test('a fresh leading service never interrupts reading, reopening follows the up
   dockButton(c.renderDock()).props.onClick();
   assert.equal(activePanel(c.renderDock()).props['data-provider'], 'codex');
   await loadFeeds(c, scheduledToday(.72), scheduledToday(.95));
-  assert.equal(dockButton(c.renderDock()).props['data-provider'], 'antigravity');
+  assert.equal(dockButton(c.renderDock()).props['data-provider'], 'codex');
+  assert.equal(visibleText(dockButton(c.renderDock())), '72%');
+  assert.match(dockButton(c.renderDock()).props.title, /Antigravity .*95%/);
   assert.equal(activePanel(c.renderDock()).props['data-provider'], 'codex');
   dockButton(c.renderDock(), 'codex').props.onClick();
   assert.equal(byClass(c.renderDock(), 'dcr-card'), undefined);
@@ -1409,7 +1429,7 @@ test('the visible post follows the answer and precedes both history rows', async
   assert.deepEqual(withClass(panel, 'dcr-recent-kind').map(visibleText), ['全局重置', '重置卡']);
 });
 
-test('a quiet dock defaults to alphabetical order and only displays a service with activity', async () => {
+test('a quiet dock follows the switch until news arrives, then restores the default order', async () => {
   const c = client();
   const providers = () => dockButtons(c.renderDock()).map(n => n.props['data-provider']);
   await loadFeeds(c, snapshot(), snapshot());
@@ -1423,8 +1443,14 @@ test('a quiet dock defaults to alphabetical order and only displays a service wi
   assert.equal(activePanel(c.renderDock()).props['data-provider'], 'antigravity');
   byClass(c.renderDock(), 'dcr-provider-switch').props.onClick();
   assert.equal(activePanel(c.renderDock()).props['data-provider'], 'codex');
+  assert.deepEqual(providers(), ['codex']);
+  assert.equal(dockButton(c.renderDock()).props['aria-expanded'], true);
   dockButton(c.renderDock()).props.onClick();
   assert.equal(byClass(c.renderDock(), 'dcr-card'), undefined);
+  assert.deepEqual(providers(), ['codex']);
+  await loadFeeds(c, snapshot(), snapshot());
+  assert.deepEqual(providers(), ['codex']);
+  await loadFeeds(c, snapshot(), antigravityStatus());
   assert.deepEqual(providers(), ['antigravity']);
   await loadFeeds(c, fixture, snapshot());
   assert.deepEqual(providers(), ['codex']);
@@ -1454,9 +1480,159 @@ test('one keyboard button switches in ranked order without a tab strip', async (
     assert.equal(prevented, true);
     const tree = c.renderDock();
     assert.equal(activePanel(tree).props['data-provider'], provider);
-    assert.deepEqual(dockButtons(tree).map(n => n.props['data-provider']), ['codex']);
+    const buttons = dockButtons(tree);
+    assert.deepEqual(buttons.map(n => n.props['data-provider']), [provider]);
+    assert.deepEqual(buttons.filter(n => n.props['aria-expanded']).map(n => n.props['data-provider']), [provider]);
     assert.equal(byClass(tree, 'dcr-source-link').props.href, c.api.PROVIDERS[provider].site + '/zh/');
   }
+  assert.equal(c.requests.length, 2);
+});
+
+test('the current icon, tooltip, focus target and signal stay together through switch, close and reopen', async () => {
+  for (const other of [scheduledToday(.99), scheduledToday(null), antigravityStatus()]) {
+    const c = client();
+    await loadFeeds(c, other, snapshot());
+    const button = id => dockButton(c.renderDock(), id);
+    const signal = id => [visibleText(button(id)), hasCheck(button(id)), dotOf(button(id))];
+    const original = signal('codex');
+    button('codex').props.onClick({ detail: 1 });
+    byClass(c.renderDock(), 'dcr-provider-switch').props.onClick();
+    assert.equal(button('codex'), undefined);
+    assert.deepEqual(signal('antigravity'), ['', false, undefined]);
+    assert.equal(button('antigravity').props['aria-expanded'], true);
+    assert.match(button('antigravity').props.title, /^Antigravity .*暂无排期\nCodex /);
+    assert.equal(button('antigravity').props['aria-controls'], byClass(c.renderDock(), 'dcr-card').props.id);
+    assert.equal(byClass(button('antigravity'), 'dcr-brand').props['data-brand'], 'antigravity');
+    button('antigravity').props.onClick();
+    await loadFeeds(c, structuredClone(other), snapshot());
+    assert.equal(dockButton(c.renderDock()).props['data-provider'], 'antigravity');
+    assert.equal(button('codex'), undefined);
+    c.unmountDock();
+    button('antigravity').props.onClick();
+    assert.equal(activePanel(c.renderDock()).props['data-provider'], 'antigravity');
+    byClass(c.renderDock(), 'dcr-provider-switch').props.onClick();
+    assert.equal(activePanel(c.renderDock()).props['data-provider'], 'codex');
+    assert.equal(dockButtons(c.renderDock()).length, 1);
+    assert.deepEqual(signal('codex'), original);
+  }
+});
+
+test('an identical refresh, translation or outage keeps the choice until the forecast window moves', async () => {
+  const c = client();
+  const scheduled = scheduledToday(.99, { scheduleWindow: {
+    startAt: '2026-10-22T11:00:00Z', endAt: '2026-10-22T12:00:00Z',
+  } });
+  await loadFeeds(c, scheduled, snapshot());
+  const button = () => dockButton(c.renderDock());
+  button().props.onClick();
+  byClass(c.renderDock(), 'dcr-provider-switch').props.onClick();
+  button().props.onClick();
+  c.respond(() => { throw new Error('offline'); });
+  await c.api.feeds.antigravity.ensureStatus('zh-CN', true);
+  assert.equal(button().props['data-provider'], 'antigravity');
+  assert.equal(dotOf(button()), 'error');
+  assert.equal(visibleText(button()), '');
+  const update = structuredClone(scheduled);
+  update.data.nextScheduled.translatedText = '更新的翻译';
+  await loadFeeds(c, update, snapshot());
+  assert.equal(button().props['data-provider'], 'antigravity');
+  assert.equal(dotOf(button()), undefined);
+  update.data.nextScheduled.scheduleWindow.endAt = '2026-10-22T13:00:00Z';
+  await loadFeeds(c, update, snapshot());
+  assert.equal(button().props['data-provider'], 'codex');
+  assert.equal(visibleText(button()), '99%');
+});
+
+test('a slow first reply cannot undo a switch to the still-loading service', async () => {
+  const c = client();
+  c.respond(scheduledToday(.95));
+  await c.api.feeds.codex.ensureStatus('zh-CN', true);
+  dockButton(c.renderDock(), 'codex').props.onClick();
+  byClass(c.renderDock(), 'dcr-provider-switch').props.onClick();
+  assert.equal(dockButton(c.renderDock()).props['data-signal'], 'loading');
+  c.respond(snapshot());
+  await c.api.feeds.antigravity.ensureStatus('zh-CN', true);
+  dockButton(c.renderDock(), 'antigravity').props.onClick();
+  c.unmountDock();
+  assert.equal(dockButton(c.renderDock()).props['data-provider'], 'antigravity');
+  assert.equal(dockButton(c.renderDock()).props['data-signal'], 'idle');
+});
+
+test('deadline, precision and scope changes restore priority, hidden confidence edits do not', async () => {
+  for (const change of [{ scheduleConstraint: null }, { schedulePrecision: 'date' },
+    { scope: { plans: ['pro'] } }, { scope: { modelScope: 'gemini' } }]) {
+    const c = client();
+    const codex = scheduledToday(.951, { scheduleConstraint: 'deadline', schedulePrecision: 'datetime',
+      scope: { plans: ['plus'] }, scheduleWindow: {
+        startAt: '2026-10-22T12:00:00Z', endAt: '2026-10-22T17:00:00Z',
+      } });
+    codex.data.latestGlobal = structuredClone(fixture.data.latestGlobal);
+    await loadFeeds(c, codex, snapshot());
+    dockButton(c.renderDock(), 'codex').props.onClick();
+    byClass(c.renderDock(), 'dcr-provider-switch').props.onClick();
+    dockButton(c.renderDock(), 'antigravity').props.onClick();
+    const edited = structuredClone(codex);
+    edited.data.latestGlobal.confidence = .5;
+    edited.data.nextScheduled.confidence = .954;
+    await loadFeeds(c, edited, snapshot());
+    assert.equal(dockButton(c.renderDock()).props['data-provider'], 'antigravity');
+    Object.assign(edited.data.nextScheduled, change);
+    await loadFeeds(c, edited, snapshot());
+    assert.equal(dockButton(c.renderDock()).props['data-provider'], 'codex');
+    assert.equal(visibleText(dockButton(c.renderDock())), '95%');
+  }
+});
+
+test('a new bulletin, probability change or midnight retires the manual selection without interrupting reading', async () => {
+  for (const change of ['bulletin', 'score', 'day']) {
+    const c = client();
+    await loadFeeds(c, change === 'day' ? snapshot() : scheduledToday(.95), snapshot());
+    dockButton(c.renderDock()).props.onClick();
+    byClass(c.renderDock(), 'dcr-provider-switch').props.onClick();
+    const manual = change === 'day' ? 'codex' : 'antigravity';
+    if (change === 'day') c.advance(24 * 3600 * 1000);
+    else await loadFeeds(c, change === 'score' ? scheduledToday(.7) : scheduledToday(.95, { id: 'new-post' }), snapshot());
+    assert.equal(activePanel(c.renderDock()).props['data-provider'], manual);
+    assert.equal(dockButton(c.renderDock(), manual).props['aria-expanded'], true);
+    dockButton(c.renderDock(), manual).props.onClick();
+    assert.equal(byClass(c.renderDock(), 'dcr-card'), undefined);
+    assert.equal(dockButtons(c.renderDock()).length, 1);
+    assert.equal(dockButton(c.renderDock()).props['data-provider'], change === 'day' ? 'antigravity' : 'codex');
+  }
+});
+
+test('the switch previews only the destination under a pointer and clears the caption on activation', async () => {
+  const c = client();
+  await loadFeeds(c, fixture, snapshot());
+  dockButton(c.renderDock()).props.onClick();
+  const button = () => byClass(c.renderDock(), 'dcr-provider-switch');
+  const caption = () => textOf(byClass(button(), 'dcr-switch-label'));
+  const previewing = () => button().props['data-peek'];
+  assert.equal(previewing(), false);
+  assert.equal(caption(), 'Antigravity');
+  assert.equal(byClass(button(), 'dcr-loop'), undefined);
+  assert.equal(byClass(button(), 'dcr-switch-face').props['aria-hidden'], true);
+  assert.match(button().props['aria-label'], /切换到 Antigravity/);
+  const blocked = [];
+  for (const index of [0, 1, 2]) {
+    button().props.onMouseDown({ button: index, preventDefault: () => blocked.push(index) });
+  }
+  assert.deepEqual(blocked, [0]);
+  button().props.onPointerEnter({ pointerType: 'touch' });
+  assert.equal(previewing(), false);
+  button().props.onPointerEnter({ pointerType: 'mouse' });
+  assert.equal(previewing(), true);
+  button().props.onPointerLeave();
+  assert.equal(previewing(), false);
+  button().props.onPointerEnter({ pointerType: 'mouse' });
+  button().props.onClick();
+  assert.equal(caption(), 'Codex');
+  assert.equal(previewing(), false);
+  button().props.onPointerEnter({ pointerType: 'pen' });
+  assert.equal(previewing(), true);
+  button().props.onKeyDown({ key: 'ArrowLeft', preventDefault() {}, stopPropagation() {} });
+  assert.equal(caption(), 'Antigravity');
+  assert.equal(previewing(), false);
   assert.equal(c.requests.length, 2);
 });
 
@@ -1467,21 +1643,27 @@ test('two later forecasts stay separate and use alphabetical order, even after s
     effectiveAt: '2026-10-25T02:00:00Z', scheduleWindow: null });
   await loadFeeds(c, codex, agy);
   const scores = () => dockButtons(c.renderDock()).map(n => [n.props['data-provider'], visibleText(n)]);
-  assert.deepEqual(scores(), [['antigravity', '67%'], ['codex', '16%']]);
+  assert.deepEqual(scores(), [['antigravity', '67%']]);
+  dockButton(c.renderDock()).props.onClick();
   for (const id of ['antigravity', 'codex']) {
-    dockButton(c.renderDock(), id).props.onClick();
+    if (id === 'codex') byClass(c.renderDock(), 'dcr-provider-switch').props.onClick();
     const panel = activePanel(c.renderDock());
     assert.equal(panel.props['data-provider'], id);
-    assert.equal(visibleText(byClass(panel, 'dcr-forecast-probability')), id === 'codex' ? '16%' : '67%');
-    assert.deepEqual(scores(), [['antigravity', '67%'], ['codex', '16%']]);
+    const score = id === 'codex' ? '16%' : '67%';
+    assert.equal(visibleText(byClass(panel, 'dcr-forecast-probability')), score);
+    assert.deepEqual(scores(), [[id, score]]);
   }
   c.respond(() => { throw new Error('Codex offline'); });
   await c.api.feeds.codex.ensureStatus('zh-CN', true);
-  assert.deepEqual(scores(), [['antigravity', '67%']]);
-  const survivor = dockButton(c.renderDock());
-  assert.match(survivor.props.title, /Antigravity .*67%\nCodex .*更新失败/);
-  assert.doesNotMatch(survivor.props.title, /16%/);
+  assert.deepEqual(scores(), [['codex', '']]);
+  const failed = dockButton(c.renderDock(), 'codex');
+  assert.equal(failed.props['aria-expanded'], true);
+  assert.equal(dotOf(failed), 'error');
+  assert.match(failed.props.title, /Codex .*更新失败.*\nAntigravity .*67%/);
+  assert.doesNotMatch(failed.props.title, /16%/);
   assert.match(visibleText(activePanel(c.renderDock())), /更新失败.*上次获取/);
+  byClass(c.renderDock(), 'dcr-provider-switch').props.onClick();
+  assert.deepEqual(scores(), [['antigravity', '67%']]);
 });
 
 test('an undated pending reset still shows its score or a dot, never a fabricated time', async () => {
@@ -1531,7 +1713,8 @@ test('an expired forecast disappears independently while a later unscored reset 
   const agy = snapshot({ ...fixture.data.nextScheduled, confidence: null,
     effectiveAt: '2026-10-23T18:00:00Z', scheduleWindow: null });
   await loadFeeds(c, fixture, agy);
-  assert.deepEqual(dockButtons(c.renderDock()).map(n => n.props['data-signal']), ['scheduled', 'forecast']);
+  assert.deepEqual(dockButtons(c.renderDock()).map(n => n.props['data-signal']), ['scheduled']);
+  assert.match(dockButton(c.renderDock()).props.title, /Codex .*86%/);
   c.advance(8 * 3600000);
   const remaining = dockButtons(c.renderDock());
   assert.deepEqual(remaining.map(n => n.props['data-provider']), ['antigravity']);
@@ -1855,18 +2038,18 @@ test('reconnect retries a network failure even after a recent success but respec
   stop();
 });
 
-test('either status button opens its own service without saving a permanent preference', async () => {
+test('the status button switches in place without saving a permanent preference', async () => {
   const storage = new Map();
   const c = client({ storage });
   c.respond(url => jsonResponse(new URL(url).hostname === 'agyreset.com' ? antigravityStatus() : fixture));
   await Promise.all(Object.values(c.api.feeds).map(feed => feed.ensureStatus('zh-CN', false)));
   const button = id => descendants(c.renderDock()).find(n => n.props?.className === 'dcr-dock-button' && n.props['data-provider'] === id);
-  assert.equal(button('codex').props['data-signal'], 'forecast');
+  assert.equal(button('codex'), undefined);
   assert.equal(button('antigravity').props['data-signal'], 'confirmed');
   button('antigravity').props.onClick();
   const tree = c.renderDock();
   assert.equal(button('antigravity').props['aria-expanded'], true);
-  assert.equal(button('codex').props['aria-expanded'], false);
+  assert.equal(button('codex'), undefined);
   const dialog = descendants(tree).find(n => n.props?.role === 'dialog');
   assert.equal(dialog.props['data-provider'], 'antigravity');
   const control = byClass(dialog, 'dcr-provider-switch');
@@ -1886,6 +2069,8 @@ test('either status button opens its own service without saving a permanent pref
   assert.ok(!storage.has('dsh-codex-reset-tracker.provider.v1'));
   control.props.onClick();
   assert.equal(button('codex').props['aria-expanded'], true);
+  assert.equal(button('codex').props['data-signal'], 'forecast');
+  assert.equal(button('antigravity'), undefined);
   assert.match(textOf(featuredPost(c.renderDock())), /Tibo/);
   assert.equal(c.requests.length, 2);
   button('codex').props.onClick();
@@ -2139,12 +2324,13 @@ test('the language setting for each feed outlives a dock remount on the page', a
   assert.equal(c.api.feeds.antigravity.postLanguage.getSnapshot(), 'en');
   assert.equal(c.api.feeds.codex.postLanguage.getSnapshot(), null);
   assert.match(visibleText(post()), /Quota refresh/);
-  click('codex');
+  byClass(c.renderDock(), 'dcr-provider-switch').props.onClick();
   assert.match(visibleText(post()), /猜你肯定以为我们忘了/);
   click('codex');
   assert.equal(byClass(c.renderDock(), 'dcr-card'), undefined);
   c.unmountDock();
-  click('antigravity');
+  click('codex');
+  byClass(c.renderDock(), 'dcr-provider-switch').props.onClick();
   assert.match(visibleText(post()), /Quota refresh/);
   assert.equal(c.requests.length, 2);
 });
