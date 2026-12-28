@@ -82,10 +82,10 @@ function client(shared = {}) {
   if (shared.locks) globals.navigator = { locks: shared.locks };
   const context = vm.createContext(globals);
   const instrumented = source.replace('return { name, inject, apply };', `return { name, inject, apply,
-    ResetSummary, ResetHistory, TiboPost, tiboPostTextParts, selectedPostPart, resetHappenedToday, reportedVerdict: typeof reportedVerdict === "function" ? reportedVerdict : undefined, resetCompletionTime,
-    NoticePermissionControl, todayCompletionKeys, todayCompletionEvents, todayCompletionCoverage,
+    ResetSummary, ResetHistory, SourcePost, postSource, scopeDetails, dockSignal, eventLabel, PROVIDERS, chooseSource, selectedSource, postTextParts, selectedPostPart, resetHappenedToday, reportedVerdict: typeof reportedVerdict === "function" ? reportedVerdict : undefined, resetCompletionTime,
+    makeT, NoticePermissionControl, todayCompletionKeys, todayCompletionEvents, todayCompletionCoverage,
     resetTypeOf, resetTypeLabelKey, completedTypeLabelKeys, resetNoticeTypeLabel, resetScopeLabel,
-    ensureStatus, retainStatusPolling, statusStore, CodexResetDock, en, zh };`);
+    feeds, ...feeds.codex, ResetRadarDock, en, zh };`);
   vm.runInContext(instrumented, context);
   return {
     api, moduleId, window, document, intervals, timeouts, requests, storageAccesses,
@@ -98,7 +98,7 @@ function client(shared = {}) {
         if (typeof node.tag === 'function') return render(node.tag(node.props || {}));
         return { ...node, children: (node.children || []).map(render) };
       };
-      return render(api.CodexResetDock({ locale, t: (key) => dictionary[key] }));
+      return render(api.ResetRadarDock({ locale, t: (key) => dictionary[key] }));
     },
     advance(ms) { clock += ms; },
     respond(value) { response = value; },
@@ -109,8 +109,11 @@ const textOf = (node) => node == null ? '' : typeof node === 'object'
   ? (node.children || []).map(textOf).join(' ') : String(node);
 const summaryText = (node) => [node.props?.['aria-label'], textOf(node)].filter(Boolean).join(' ');
 const flush = () => new Promise((resolve) => setImmediate(resolve));
-const descendants = (node) => node == null || typeof node !== 'object'
-  ? [] : [node, ...(node.children || []).flatMap(descendants)];
+const descendants = (node) => {
+  if (node == null || typeof node !== 'object') return [];
+  if (typeof node.tag === 'function') return descendants(node.tag(node.props || {}));
+  return [node, ...(node.children || []).flatMap(descendants)];
+};
 const visibleText = (node) => node == null ? '' : typeof node !== 'object' ? String(node)
   : node.props?.['aria-hidden'] ? '' : (node.children || []).map(visibleText).join('');
 const dockButton = (tree) => descendants(tree).find((node) => node.props?.className === 'dcr-dock-button');
@@ -302,7 +305,8 @@ test('loading and receiving new reset signals never reads or writes unread stora
   await c.api.ensureStatus('zh-CN', true);
   assert.equal(c.storageAccesses.some(([, key]) => /unread/i.test(key)), false);
   const button = dockButton(c.renderDock());
-  assert.equal(button.props['aria-label'], 'Codex 重置追踪状态 · 全体重置 · ≥86%');
+  assert.equal(button.props['aria-label'], 'Codex 重置追踪状态 · 预计重置 · 全体重置 · 明天 02:00 · ≥86%');
+  assert.equal(button.props.title, button.props['aria-label']);
   assert.equal(descendants(button).some((node) => node.props?.className === 'dcr-unread-dot'), false);
 });
 
@@ -363,25 +367,25 @@ test('the notification control asks for permission and states what is left to do
   const c = client({ permission });
   const granted = [];
   const control = c.api.NoticePermissionControl({
-    t: (key) => c.api.zh[key], permission: 'default', onPermission: (value) => granted.push(value),
+    t: c.api.makeT(key => c.api.zh[key]), permission: 'default', onPermission: (value) => granted.push(value),
   });
-  assert.equal(control.props['aria-label'], '开启系统通知');
+  assert.equal(control.props['aria-label'], '开启 Codex 重置通知');
   control.props.onClick();
   await flush();
   assert.equal(permission.requests, 1);
   assert.deepEqual(granted, ['default']);
   for (const [state, label, disabled] of [
-    ['granted', '系统通知已开启', true],
+    ['granted', '开启 Codex 重置通知', false],
     ['denied', '系统通知已被阻止', true],
   ]) {
     const rendered = c.api.NoticePermissionControl({
-      t: (key) => c.api.zh[key], permission: state, onPermission: () => {},
+      t: c.api.makeT(key => c.api.zh[key]), permission: state, onPermission: () => {},
     });
     assert.equal(rendered.props['aria-label'], label, state);
     assert.equal(visibleText(rendered), '', state);
     assert.equal(rendered.props.disabled, disabled, state);
   }
-  assert.equal(c.api.NoticePermissionControl({ t: (key) => c.api.zh[key], permission: 'unsupported' }), null);
+  assert.equal(c.api.NoticePermissionControl({ t: c.api.makeT(key => c.api.zh[key]), permission: 'unsupported' }), null);
   const withoutApi = client({ withoutNotificationApi: true });
   assert.equal(visibleText(withoutApi.api.NoticePermissionControl({ t: (key) => withoutApi.api.zh[key] })), '');
 });
@@ -670,7 +674,7 @@ test('a joint schedule stays visible until both kinds completed, then reports th
   const separate = structuredClone(partial);
   separate.data.latestGlobal.kind = 'reset_completed';
   separate.data.latestGlobal.resetType = 'global';
-  separate.data.latestGlobal.completedAt = '2026-10-22T10:30:00Z';
+  separate.data.latestGlobal.completedAt = '2026-10-22T10:05:00Z';
   verdict = api.reportedVerdict(separate.data, now);
   assert.equal(verdict.scheduled, false);
   assert.equal(verdict.answerKey, 'todayYes');
@@ -822,14 +826,18 @@ test('compact history sorts by completion time and keeps both accessible type la
   assert.ok(joinedRows.every(row => row.props.title.includes('全体重置 + 重置卡')));
 });
 
-test('the dock reserves its compact forecast width in both languages', () => {
+test('the dock groups two direct actions with one keyboard stop in both languages', () => {
   const c = client();
   for (const localeId of ['zh-CN', 'en']) {
     const tree = c.renderDock(localeId);
     const dockDiv = descendants(tree).find((node) => node.props?.className === 'dcr-dock');
-    const label = textOf(dockDiv);
-    assert.ok(label.includes('≥88%'), label);
-    assert.ok(label.includes('100%'), label);
+    assert.equal(dockDiv.props.role, 'toolbar');
+    const controls = descendants(dockDiv).filter(n => n.props?.className === 'dcr-dock-button');
+    assert.equal(controls.length, 2);
+    assert.equal(controls[0].props['data-provider'], 'codex');
+    assert.equal(controls[1].props['data-provider'], 'antigravity');
+    assert.equal(controls[0].props.tabIndex, 0);
+    assert.equal(controls[1].props.tabIndex, -1);
   }
 });
 
@@ -891,11 +899,11 @@ test('a source post renders one language and offers a single button for the othe
     ['zh-CN', fixture.data.nextScheduled.translatedText, 'English'],
     ['en', fixture.data.nextScheduled.text, '中文'],
   ]) {
-    const post = api.TiboPost({data: fixture.data, localeId, t: (key) => api.en[key]});
+    const post = api.SourcePost({data: fixture.data, localeId, t: (key) => api.en[key]});
     assert.equal(post.tag, 'article');
     const source = descendants(post).find(n => n.tag === 'a');
     assert.equal(source.props.href, fixture.data.nextScheduled.source.url);
-    const paragraphs = descendants(post).filter(n => n.props?.className === 'dcr-tibo-text');
+    const paragraphs = descendants(post).filter(n => n.props?.className === 'dcr-post-text');
     assert.equal(paragraphs.length, 1);
     assert.equal(paragraphs[0].props.lang, localeId);
     assert.equal(textOf(paragraphs[0]), expected);
@@ -983,7 +991,7 @@ function operatorCompletionFixture() {
 const jsonResponse = (body, init = {}) => ({
   ok: true, headers: new Headers(), json: async () => body, ...init,
 });
-const featuredPost = (tree) => descendants(tree).find(n => n.props?.className === 'dcr-tibo-post');
+const featuredPost = (tree) => descendants(tree).find(n => n.props?.className === 'dcr-source-post');
 
 test('a manual Banked completion shows its newest linked Tibo announcement after refresh', async () => {
   const c = client();
@@ -1000,7 +1008,7 @@ test('a manual Banked completion shows its newest linked Tibo announcement after
   ]) {
     const post = featuredPost(c.renderDock(localeId));
     const nodes = descendants(post);
-    assert.equal(textOf(nodes.find(n => n.props?.className === 'dcr-tibo-text')), message);
+    assert.equal(textOf(nodes.find(n => n.props?.className === 'dcr-post-text')), message);
     assert.equal(nodes.find(n => n.tag === 'a').props.href, announcement.source.url);
     assert.equal(nodes.find(n => n.tag === 'time').props.dateTime, announcement.announcedAt);
     assert.deepEqual(nodes.filter(n => n.tag === 'button').map(textOf), [other]);
@@ -1135,8 +1143,8 @@ test('missing translation falls back to available source text without inventing 
   const { api } = client();
   const data = structuredClone(fixture.data);
   data.nextScheduled.translatedText = null;
-  const post = api.TiboPost({data, localeId: 'zh-CN', preferredLanguage: 'zh-CN', t: (key) => api.zh[key]});
-  const paragraph = descendants(post).find(n => n.props?.className === 'dcr-tibo-text');
+  const post = api.SourcePost({data, localeId: 'zh-CN', preferredLanguage: 'zh-CN', t: (key) => api.zh[key]});
+  const paragraph = descendants(post).find(n => n.props?.className === 'dcr-post-text');
   assert.equal(paragraph.props.lang, 'en');
   assert.equal(textOf(paragraph), data.nextScheduled.text);
   assert.equal(descendants(post).some(n => n.props?.className === 'dcr-post-language'), false);
@@ -1145,8 +1153,447 @@ test('missing translation falls back to available source text without inventing 
 test('source language selection calls the supplied handler with the requested language', () => {
   const { api } = client();
   const changes = [];
-  const post = api.TiboPost({data: fixture.data, localeId: 'zh-CN', t, onLanguageChange: language => changes.push(language)});
+  const post = api.SourcePost({data: fixture.data, localeId: 'zh-CN', t, onLanguageChange: language => changes.push(language)});
   const english = descendants(post).find(n => n.props?.className === 'dcr-post-language' && textOf(n) === 'English');
   english.props.onClick();
   assert.deepEqual(changes, ['en']);
+});
+
+// Dual-source network and notification isolation. All responses are synthetic.
+function antigravityStatus() {
+  return {
+    ok: true,
+    data: {
+      currentTime: fixture.data.currentTime, timeZone: 'Asia/Shanghai',
+      latestBanked: null, nextScheduled: null,
+      latestGlobal: {
+        id: '456', signalId: 'agy-1', kind: 'reset_completed', resetType: 'global',
+        author: { displayName: 'Varun Mohan', handle: '_mohansolo' },
+        source: { origin: 'x', handle: '_mohansolo', postId: '456', url: 'https://x.com/_mohansolo/status/456' },
+        text: 'Quota refresh.', translatedText: '额度刷新。', scope: { modelScope: 'gemini' },
+        completedAt: null, effectiveAt: null, announcedAt: '2026-10-22T09:30:00Z',
+      },
+    },
+  };
+}
+
+test('out-of-order responses and language switches share work only within a provider', async () => {
+  const c = client();
+  const { codex, antigravity } = c.api.feeds;
+  const agy = antigravityStatus();
+  let finishCodex;
+  c.respond((url) => new URL(url).hostname === 'agyreset.com'
+    ? jsonResponse(agy)
+    : new Promise(resolve => { finishCodex = () => resolve(jsonResponse(fixture)); }));
+  const pending = codex.ensureStatus('en', false);
+  assert.equal(codex.ensureStatus('zh-CN', true), pending);
+  await antigravity.ensureStatus('en', false);
+  assert.equal(codex.statusStore.getSnapshot().entry, null);
+  assert.equal(antigravity.statusStore.getSnapshot().entry.data, agy.data);
+  finishCodex();
+  await pending;
+  await Promise.all([codex.ensureStatus('en', false), antigravity.ensureStatus('zh-CN', false)]);
+  assert.equal(codex.statusStore.getSnapshot().entry.data, fixture.data);
+  assert.equal(antigravity.statusStore.getSnapshot().entry.data, agy.data);
+  assert.deepEqual(c.requests.map(r => new URL(r.url).origin), ['https://didcodexreset.com', 'https://agyreset.com']);
+  for (const { url, options } of c.requests) {
+    const parsed = new URL(url);
+    assert.equal(parsed.pathname, '/openapi/v1/status');
+    assert.equal(parsed.searchParams.get('lang'), 'zh-CN');
+    assert.equal(parsed.searchParams.get('timeZone'), 'Asia/Shanghai');
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.referrerPolicy, 'no-referrer');
+  }
+  assert.equal(c.notifications.length, 0);
+});
+
+test('malformed status preserves that source’s last good data and valid empty slots recover', async () => {
+  const c = client();
+  const { codex, antigravity } = c.api.feeds;
+  const agy = antigravityStatus();
+  await codex.ensureStatus('en', false);
+  c.respond(agy);
+  await antigravity.ensureStatus('en', false);
+  c.respond({ ok: true, data: {} });
+  await antigravity.ensureStatus('en', true);
+  assert.equal(antigravity.statusStore.getSnapshot().phase, 'error');
+  assert.equal(antigravity.statusStore.getSnapshot().entry.data, agy.data);
+  assert.equal(codex.statusStore.getSnapshot().phase, 'ready');
+  const empty = { ...agy.data, latestGlobal: null };
+  c.respond({ ok: true, data: empty });
+  await antigravity.ensureStatus('en', true);
+  assert.equal(antigravity.statusStore.getSnapshot().phase, 'ready');
+  assert.equal(antigravity.statusStore.getSnapshot().entry.data, empty);
+  assert.equal(codex.statusStore.getSnapshot().entry.data, fixture.data);
+});
+
+test('non-JSON 429 is respected for one source while the other remains usable', async () => {
+  const c = client();
+  const { codex, antigravity } = c.api.feeds;
+  c.respond(() => ({
+    ok: false, status: 429, headers: new Headers({ 'Retry-After': '12' }),
+    json: async () => { throw new Error('not JSON'); },
+  }));
+  await antigravity.ensureStatus('zh-CN', true);
+  assert.equal(antigravity.statusStore.getSnapshot().retryAt, now + 12_000);
+  c.respond(fixture);
+  await codex.ensureStatus('en', false);
+  assert.equal(codex.statusStore.getSnapshot().phase, 'ready');
+  c.advance(11_999);
+  c.respond(antigravityStatus());
+  await antigravity.ensureStatus('en', true);
+  assert.equal(c.requests.length, 2);
+  c.advance(1);
+  await antigravity.ensureStatus('en', false);
+  assert.equal(antigravity.statusStore.getSnapshot().phase, 'ready');
+  assert.equal(c.requests.length, 3);
+});
+
+test('the last available API request is spent on status, deferring supplemental work until reset', async () => {
+  const c = client();
+  const { antigravity } = c.api.feeds;
+  const { status, records } = operatorCompletionFixture();
+  const reset = new Date(now + 90_000);
+  c.respond(() => jsonResponse(status, { headers: new Headers({
+    'X-RateLimit-Remaining': '0', 'X-RateLimit-Reset': reset.toISOString(),
+  }) }));
+  await antigravity.ensureStatus('zh-CN', true);
+  assert.equal(antigravity.statusStore.getSnapshot().phase, 'ready');
+  assert.equal(antigravity.statusStore.getSnapshot().retryAt, +reset);
+  c.advance(89_999);
+  await antigravity.ensureStatus('en', true);
+  assert.equal(c.requests.length, 1);
+  c.advance(1);
+  c.respond((url) => jsonResponse(new URL(url).pathname.endsWith('/status') ? status : records));
+  await antigravity.ensureStatus('en', true);
+  await flush();
+  assert.equal(c.requests.length, 3);
+  assert.equal(antigravity.relatedSchedulesStore.getSnapshot(), records.data.items);
+});
+
+test('same completion IDs resolve against different record pages and cooldowns are per host', async () => {
+  const c = client();
+  const { codex, antigravity } = c.api.feeds;
+  const { status, records } = operatorCompletionFixture();
+  const agyRecords = { ok: true, data: { items: [{ ...records.data.items[0], id: 'agy-only' }] } };
+  c.respond((raw) => {
+    const url = new URL(raw);
+    if (url.pathname.endsWith('/status')) return jsonResponse(status);
+    assert.equal(url.searchParams.get('kind'), 'reset_scheduled');
+    assert.equal(url.searchParams.get('lang'), 'zh-CN');
+    assert.equal(url.searchParams.has('timeZone'), false);
+    return jsonResponse(url.hostname === 'agyreset.com' ? agyRecords : records);
+  });
+  await Promise.all([codex.ensureStatus('en', false), antigravity.ensureStatus('en', false)]);
+  await flush();
+  assert.equal(codex.relatedSchedulesStore.getSnapshot(), records.data.items);
+  assert.equal(antigravity.relatedSchedulesStore.getSnapshot(), agyRecords.data.items);
+  c.advance(60_001);
+  c.respond((url) => new URL(url).pathname.endsWith('/status')
+    ? jsonResponse(status)
+    : jsonResponse({ ok: false, retryAfter: 90 }, { ok: false, status: 429 }));
+  await antigravity.ensureStatus('en', true);
+  await flush();
+  assert.equal(antigravity.statusStore.getSnapshot().phase, 'ready');
+  assert.equal(antigravity.statusStore.getSnapshot().retryAt, now + 150_001);
+  assert.equal(antigravity.relatedSchedulesStore.getSnapshot(), agyRecords.data.items);
+  const before = c.requests.length;
+  await antigravity.ensureStatus('en', true);
+  c.respond(fixture);
+  await codex.ensureStatus('en', true);
+  assert.equal(c.requests.length, before + 1);
+  assert.equal(codex.statusStore.getSnapshot().retryAt, 0);
+});
+
+test('both providers notify the same signal independently and ignore replacement posts', async () => {
+  const locks = new Set();
+  const c = client({ locks: { request(key, fn) { locks.add(key); return fn(); } } });
+  const { codex, antigravity } = c.api.feeds;
+  antigravity.notices.set(true);
+  const refresh = () => Promise.all([codex.ensureStatus('en', true), antigravity.ensureStatus('zh-CN', true)]);
+  await refresh();
+  const event = antigravityStatus();
+  c.respond(event);
+  await refresh();
+  assert.deepEqual(c.notifications.map(n => n.title).sort(), [
+    'Antigravity 已经重置（Gemini）', 'Codex has reset (Gemini)',
+  ]);
+  assert.deepEqual(c.notifications.map(n => n.options.tag).sort(), [
+    'antigravity-reset-completed', 'codex-reset-completed',
+  ]);
+  assert.equal(locks.size, 2);
+  event.data.latestGlobal.id = 'another-post';
+  event.data.latestGlobal.signalVersion = 2;
+  await refresh();
+  assert.equal(c.notifications.length, 2);
+  event.data.latestGlobal.signalId = 'another-signal';
+  await refresh();
+  assert.equal(c.notifications.length, 4);
+});
+
+test('Codex v0.6.4 post IDs migrate quietly; Antigravity starts with its own silent baseline', async () => {
+  const key = 'dsh-codex-reset-tracker.reset-notice.v1';
+  const storage = new Map([[key, JSON.stringify({ keys: ['id:456'] })]]);
+  const c = client({ storage });
+  const event = antigravityStatus();
+  c.respond(event);
+  await Promise.all(Object.values(c.api.feeds).map(feed => feed.ensureStatus('en', true)));
+  assert.equal(c.notifications.length, 0);
+  assert.ok(JSON.parse(storage.get(key)).keys.includes('signal:agy-1'));
+  event.data.latestGlobal.id = 'updated-id';
+  const reloaded = client({ storage });
+  reloaded.respond(event);
+  await Promise.all(Object.values(reloaded.api.feeds).map(feed => feed.ensureStatus('en', true)));
+  assert.equal(reloaded.notifications.length, 0);
+});
+
+test('shared polling survives immediate remount and suspends hidden pages without permission', async () => {
+  const c = client({ permission: { current: 'default', requests: 0 } });
+  const { codex, antigravity } = c.api.feeds;
+  c.respond(url => jsonResponse(new URL(url).hostname === 'agyreset.com' ? antigravityStatus() : fixture));
+  const stop = codex.retainStatusPolling('zh-CN');
+  stop();
+  const stopA = codex.retainStatusPolling('zh-CN');
+  const stopB = codex.retainStatusPolling('en');
+  const stopAg = antigravity.retainStatusPolling('en');
+  await flush();
+  assert.equal(c.requests.length, 2);
+  assert.equal(c.intervals.size, 2);
+  stopA();
+  stopA();
+  assert.equal(c.intervals.size, 2);
+  c.document.visibilityState = 'hidden';
+  c.advance(600_000);
+  for (const poll of c.intervals.keys()) poll();
+  assert.equal(c.requests.length, 2);
+  c.permission.current = 'granted';
+  codex.notices.set(true);
+  for (const poll of c.intervals.keys()) poll();
+  await flush();
+  assert.equal(c.requests.length, 3);
+  antigravity.notices.set(true);
+  for (const poll of c.intervals.keys()) poll();
+  await flush();
+  assert.equal(c.requests.length, 4);
+  stopB();
+  stopAg();
+  assert.equal(c.intervals.size, 0);
+  assert.equal(c.timeouts.size, 0);
+});
+
+test('final release aborts status and supplemental requests and ignores late results', async () => {
+  const c = client();
+  const { status, records } = operatorCompletionFixture();
+  const { codex, antigravity } = c.api.feeds;
+  const late = [];
+  c.respond((raw, { signal }) => {
+    const url = new URL(raw);
+    if (url.hostname === 'didcodexreset.com' && url.pathname.endsWith('/status')) return jsonResponse(status);
+    return new Promise(resolve => late.push({
+      signal, finish: () => resolve(jsonResponse(url.pathname.endsWith('/status') ? antigravityStatus() : records)),
+    }));
+  });
+  const stopA = codex.retainStatusPolling('en');
+  const stopB = antigravity.retainStatusPolling('en');
+  await flush();
+  assert.equal(late.length, 2);
+  stopA();
+  stopB();
+  await flush();
+  assert.ok(late.every(req => req.signal.aborted));
+  assert.equal(c.timeouts.size, 0);
+  for (const req of late) req.finish();
+  await flush();
+  assert.equal(codex.relatedSchedulesStore.getSnapshot().length, 0);
+  assert.equal(antigravity.statusStore.getSnapshot().entry, null);
+  c.respond(antigravityStatus());
+  const stop = antigravity.retainStatusPolling('en');
+  await flush();
+  assert.equal(antigravity.statusStore.getSnapshot().phase, 'ready');
+  stop();
+});
+
+test('reconnect retries a network failure even after a recent success but respects 429', async () => {
+  const c = client();
+  const { antigravity } = c.api.feeds;
+  c.respond(antigravityStatus());
+  const stop = antigravity.retainStatusPolling('en');
+  await flush();
+  c.respond(() => { throw new Error('offline'); });
+  await antigravity.ensureStatus('en', true);
+  assert.equal(antigravity.statusStore.getSnapshot().phase, 'error');
+  c.respond(antigravityStatus());
+  c.window.dispatchEvent(new Event('online'));
+  await flush();
+  assert.equal(antigravity.statusStore.getSnapshot().phase, 'ready');
+  c.respond(() => jsonResponse({ ok: false, retryAfter: 13 }, { ok: false, status: 429 }));
+  await antigravity.ensureStatus('en', true);
+  c.window.dispatchEvent(new Event('online'));
+  await flush();
+  assert.equal(c.requests.length, 4);
+  assert.equal(antigravity.statusStore.getSnapshot().retryAt, now + 13_000);
+  stop();
+});
+
+test('either status button opens the right source and keyboard preference survives a reload', async () => {
+  const storage = new Map();
+  const c = client({ storage });
+  c.respond(url => jsonResponse(new URL(url).hostname === 'agyreset.com' ? antigravityStatus() : fixture));
+  await Promise.all(Object.values(c.api.feeds).map(feed => feed.ensureStatus('zh-CN', false)));
+  const button = id => descendants(c.renderDock()).find(n => n.props?.className === 'dcr-dock-button' && n.props['data-provider'] === id);
+  assert.equal(button('codex').props['data-signal'], 'forecast');
+  assert.equal(button('antigravity').props['data-signal'], 'confirmed');
+  button('antigravity').props.onClick();
+  const tree = c.renderDock();
+  assert.equal(button('antigravity').props['aria-expanded'], true);
+  assert.equal(button('codex').props['aria-expanded'], false);
+  const dialog = descendants(tree).find(n => n.props?.role === 'dialog');
+  assert.equal(dialog.props['data-provider'], 'antigravity');
+  const tabs = descendants(dialog).filter(n => n.props?.role === 'tab');
+  assert.equal(tabs.length, 2);
+  assert.equal(tabs[1].props['aria-selected'], true);
+  assert.match(textOf(dialog), /Varun Mohan/);
+  assert.match(textOf(dialog), /Gemini/);
+  assert.doesNotMatch(textOf(dialog), /Tibo|Day 17|重置卡/);
+  assert.equal(descendants(dialog).find(n => n.props?.className?.includes('dcr-source-link'))?.props.href, 'https://agyreset.com/zh/');
+  const post = featuredPost(dialog);
+  assert.equal(descendants(post).find(n => n.tag === 'a').props.href, 'https://x.com/_mohansolo/status/456');
+  assert.doesNotMatch(textOf(post), /Tibo/);
+  const reopened = client({ storage });
+  assert.equal(reopened.api.selectedSource.getSnapshot(), 'antigravity');
+  tabs[0].props.onClick({ currentTarget: { focus() {} } });
+  assert.equal(button('codex').props['aria-expanded'], true);
+  assert.match(textOf(featuredPost(c.renderDock())), /Tibo/);
+  assert.equal(c.requests.length, 2);
+  button('codex').props.onClick();
+  assert.equal(descendants(c.renderDock()).find(n => n.props?.role === 'dialog'), undefined);
+});
+
+test('blocked or invalid preferences still allow both sources to be selected', () => {
+  const blocked = client({ storageBlocked: true });
+  blocked.api.chooseSource('antigravity');
+  assert.equal(blocked.api.selectedSource.getSnapshot(), 'antigravity');
+  assert.doesNotThrow(() => blocked.renderDock('en'));
+  const invalid = client({storage: new Map([['dsh-codex-reset-tracker.provider.v1', 'constructor']])});
+  assert.equal(invalid.api.selectedSource.getSnapshot(), 'codex');
+});
+
+test('announcement timestamps never present as completion times and deadlines use the end of a window', () => {
+  const { api } = client();
+  const t = api.makeT(k => api.zh[k]);
+  const { data } = antigravityStatus();
+  const history = api.ResetHistory({data, t, localeId: 'zh-CN', now});
+  assert.match(textOf(history), /公告 10\/22 17:30/);
+  data.nextScheduled = { ...fixture.data.nextScheduled, scope: {plans:['plus']}, scheduleConstraint: 'deadline',
+    scheduleWindow: {startAt:'2026-10-22T11:00:00Z', endAt:'2026-10-22T12:00:00Z'} };
+  const summary = api.ResetSummary({data,t,localeId:'zh-CN',now});
+  const heading = descendants(summary).find(n => n.tag === 'h3');
+  assert.match(textOf(heading), /Gemini/);
+  assert.doesNotMatch(textOf(heading), /17:30|Plus/);
+  assert.match(textOf(summary), /Plus · 最迟.*今天 20:00/);
+  assert.doesNotMatch(textOf(summary), /19:00/);
+  data.nextScheduled.schedulePrecision = 'date';
+  assert.doesNotMatch(textOf(api.ResetSummary({data,t,localeId:'zh-CN',now})), /20:00/);
+});
+
+test('scope follows the record and only the attributed original post is linked', () => {
+  const { api } = client();
+  const record = antigravityStatus().data.latestGlobal;
+  const t = api.makeT(k => api.en[k]);
+  assert.equal(api.scopeDetails(record,t), 'Gemini');
+  record.scope = {plans: ['pro','ultra','unknown'], windows: ['weekly'], modelScope: 'named', modelIds:['model-x.1']};
+  assert.equal(api.scopeDetails(record,t), 'model-x.1 · Pro · Ultra · Weekly limit');
+  assert.equal(api.postSource(record).name, 'Varun Mohan');
+  for (const url of ['http://x.com/_mohansolo/status/456', 'https://x.com.evil.example/_mohansolo/status/456',
+    'https://x.com/_mohansolo/status/999', 'https://x.com/other/status/456', 'https://a@x.com/_mohansolo/status/456',
+    'javascript:alert(1)', 'https://example.org/news']) {
+    assert.equal(api.postSource({...record,source:{...record.source,url}}), null);
+  }
+  record.author.avatarUrl = 'https://other.example/img.png';
+  const post = api.SourcePost({data:{latestGlobal:record}, t, localeId:'en', provider:api.PROVIDERS.antigravity});
+  assert.equal(descendants(post).some(n=>n.tag==='img'),false);
+  record.author.avatarUrl = '/news/avatars/123456789abcdef0123456789abcdef0.webp';
+  const safe = api.SourcePost({data:{latestGlobal:record}, t, localeId:'en', provider:api.PROVIDERS.antigravity});
+  assert.equal(descendants(safe).find(n=>n.tag==='img').props.src,'https://agyreset.com'+record.author.avatarUrl);
+});
+
+test('future-dated completions cannot cancel a pending forecast or send a notice', async () => {
+  const c = client();
+  await c.api.ensureStatus('zh-CN', false);
+  const value = completedToday();
+  value.data.latestGlobal.completedAt='2026-10-22T10:30:00Z';
+  c.respond(value);
+  await c.api.ensureStatus('zh-CN', true);
+  assert.equal(c.api.resetHappenedToday(value.data,now),null);
+  assert.equal(c.api.reportedVerdict(value.data,now).percent,86);
+  assert.equal(c.notifications.length,0);
+});
+
+test('each notification switch persists separately without prompting for an existing grant', async () => {
+  const storage = new Map();
+  const c = client({storage});
+  const {codex,antigravity}=c.api.feeds;
+  assert.equal(codex.notices.getSnapshot(),true);
+  assert.equal(antigravity.notices.getSnapshot(),false);
+  const t = c.api.makeT(key=>c.api.zh[key]);
+  const control = id=>c.api.NoticePermissionControl({t,provider:c.api.PROVIDERS[id]});
+  control('codex').props.onClick();
+  control('antigravity').props.onClick();
+  assert.equal(control('codex').props['aria-pressed'],false);
+  assert.equal(control('antigravity').props['aria-pressed'],true);
+  assert.equal(c.permission.requests,0);
+  const reloaded = client({storage});
+  assert.equal(reloaded.api.feeds.codex.notices.getSnapshot(),false);
+  assert.equal(reloaded.api.feeds.antigravity.notices.getSnapshot(),true);
+  const both = () => Promise.all(Object.values(reloaded.api.feeds).map(feed=>feed.ensureStatus('zh-CN',true)));
+  await both();
+  reloaded.respond(antigravityStatus());
+  await both();
+  assert.deepEqual(reloaded.notifications.map(n=>n.title),['Antigravity 已经重置（Gemini）']);
+});
+
+test('a first browser grant only opts the requesting service in', async () => {
+  const permission={current:'default',requests:0};
+  const storage=new Map();
+  const c=client({storage,permission});
+  const control=c.api.NoticePermissionControl({t,provider:c.api.PROVIDERS.antigravity});
+  permission.current='granted';
+  control.props.onClick();
+  await flush();
+  assert.equal(permission.requests,1);
+  const next=client({storage,permission});
+  assert.equal(next.api.feeds.antigravity.notices.getSnapshot(),true);
+  assert.equal(next.api.feeds.codex.notices.getSnapshot(),false);
+});
+
+test('one completed model, plan or window never suppresses another pending scope', () => {
+  const { api } = client();
+  for (const [actual, pending, keep] of [
+    [{ modelScope: 'gemini' }, { modelScope: 'third_party' }, true],
+    [{ modelScope: 'gemini' }, { modelScope: 'all_models' }, true],
+    [{ modelScope: 'all_models' }, { modelScope: 'gemini' }, false],
+    [{ modelScope: 'named', modelIds: ['alpha'] }, { modelScope: 'named', modelIds: ['alpha', 'beta'] }, true],
+    [{ plans: ['plus'] }, { plans: ['pro'] }, true],
+    [{ plans: ['all'] }, { plans: ['pro'] }, false],
+    [{ windows: ['weekly'] }, { windows: ['five_hour'] }, true],
+  ]) {
+    const { data } = completeTodaySlot('latestGlobal', 'global');
+    data.latestGlobal.scope = actual;
+    data.nextScheduled.scope = pending;
+    const verdict = api.reportedVerdict(data, now);
+    assert.equal(verdict.scheduled, keep, JSON.stringify({ actual, pending }));
+    assert.equal(verdict.completed.global, true);
+  }
+});
+
+test('a compressed dock still exposes the deadline or latest announcement on hover', () => {
+  const { api } = client();
+  const t = api.makeT(key => api.zh[key]);
+  const { data } = antigravityStatus();
+  data.latestGlobal.announcedAt = '2026-10-21T08:00:00Z';
+  const status = { entry: { data } };
+  assert.match(api.dockSignal(status, t, now, 'zh-CN').detail, /暂无排期.*Gemini.*公告.*10\/21 16:00/);
+  data.nextScheduled = { ...fixture.data.nextScheduled, scope: { modelScope: 'third_party' },
+    scheduleConstraint: 'deadline', scheduleWindow: { startAt: '2026-10-22T14:00:00Z', endAt: '2026-10-22T15:00:00Z' } };
+  assert.match(api.dockSignal(status, t, now, 'zh-CN').detail, /第三方模型.*最迟 今天 23:00.*≥86%/);
 });

@@ -1,79 +1,93 @@
-[English](README.md) | 简体中文
+[English](README.md) · 简体中文
 
-# dsh-codex-reset-tracker
+# 重置雷达 · Reset Radar
 
-DeepSeek Harness 的 Codex 重置状态插件。它在 composer 输入区添加一个入口，打开后显示简洁的状态浮层，并注册只读智能体工具 `codex_reset`。
+在 DeepSeek Harness 输入框下方，同时看 **Codex** 和 **Antigravity** 的公开重置信号。点哪个平台，就打开哪个平台的详情。两个入口位置固定，写消息时也能看见。
 
-## 致谢
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/dock-dark.png">
+  <img src="assets/dock-light.png" alt="输入框下的状态栏同时显示 Codex 预测和 Antigravity 排期，旁边保留 DSH 用量与上下文信息" width="880">
+</picture>
 
-重置信号和可用译文由 [Did Codex Reset](https://didcodexreset.com/zh/) 提供。感谢其维护者收集和整理这些公开重置信号，并提供[只读 API](https://didcodexreset.com/zh/api.html) 和 [OpenAPI 规范](https://didcodexreset.com/openapi/v1/openapi.json)。本仓库将这些上游工作集成到 DSH；该 API 不包含特定账号的配额信息。
+## 安装或升级
 
-原始重置公告来自 [Tibo Sottiaux (@thsottiaux)](https://x.com/thsottiaux)。
+在 [DSHMarket](https://awesome-dsh-plugin.com/p/loshanvren/dsh-codex-reset-tracker/) 搜索 `dsh-codex-reset-tracker`，点击安装或更新。也可以在终端安装发布包，按需把 `web` 换成自己的 DSH 配置档案名。
 
-## 截图
+```sh
+dsh plugin --profile web add -w "https://github.com/loshanvren/dsh-codex-reset-tracker/releases/latest/download/dsh-codex-reset-tracker.tgz"
+```
 
-| 浅色主题 | 深色主题 |
-|---|---|
-| <a href="assets/screenshot-light.jpg"><img src="assets/screenshot-light.jpg" alt="浅色主题" width="380"></a> | <a href="assets/screenshot-dark.jpg"><img src="assets/screenshot-dark.jpg" alt="深色主题" width="380"></a> |
+重启对应的 DSH 实例。v0.4.0 及以后的版本可原位升级，继续使用原包名、`codex-reset` 配置项和 `codex_reset` 工具。两个平台共用一个插件。
 
-## 显示内容
+<details>
+<summary>旧版迁移和源码安装</summary>
 
-- composer 入口保持为简短的 `Codex ≥86%`。蓝色地球表示全体重置，琥珀色卡片表示重置卡，联合类型并排显示两个图标；悬停或屏幕阅读器可读取完整类型。未知类型使用问号图标，不凭颜色推断。
-- 浮层顶部左侧显示「今天重置了吗？」及当天确认的重置类型，右侧用大字回答「是」或「否」。单次事件有明确的完成时间时，时间随类型一起显示。无法确认时，答案显示「—」。下次排期在今日状态下方。
-- 排期下方直接展示 Tibo 推文。如果已确认的重置记录没有正文，插件可显示源站关联的近期公告。推文显示发布时间，历史列表显示重置完成时间。中英文均可用时，点一次语言按钮就能切换正文。默认跟随界面语言，本次页面内关闭重开浮层会保留选择，切换无需新增 API 请求。最近重置放在推文下方，按完成时间从近到远排列。底栏显示获取时间和图标操作。
-- 判断仍按类型隔离：今天发放重置卡不会隐藏全体重置预测，反之亦然；联合排期要两类都完成才被完成结论替代。概率来自 API，不制造置信度；入口保留四舍五入后 80% 的显示阈值，浮层可显示更低概率。
-- 客户端每 10 分钟刷新，打开浮层、恢复前台或网络时按 60 秒新鲜度检查；保留超时、限流、失败回退与重试。完成通知写明类型，联合事件去重，同日先后完成两类分别提醒；首次快照静默，通知仍须点击铃铛后由浏览器授权，Web Locks 和近期 ID 保留跨页面去重。
+v0.3.x 的旧包名是 `dsh-codex-reset`。先在同一配置档案执行 `dsh plugin --profile web remove dsh-codex-reset`，再运行上面的安装命令。如曾手工应用补丁，请保留一条 ID 为 `codex-reset` 的记录和原有 `config`，将包名改为 `dsh-codex-reset-tracker`。
 
-## 从源码安装
-
-克隆仓库，然后将其添加到 DSH 配置档案：
+从源码安装可直接运行以下命令。
 
 ```sh
 git clone https://github.com/loshanvren/dsh-codex-reset-tracker.git
 cd dsh-codex-reset-tracker
-dsh plugin --profile <profile> add .
+dsh plugin --profile web add .
 ```
 
-自 v0.4.0 起，安装包和客户端加载器名称均为 `dsh-codex-reset-tracker`。
+</details>
 
-### 从 v0.3.x 升级
+## 看懂状态栏
 
-旧包名为 `dsh-codex-reset`。请先从同一个 DSH 配置档案移除旧包，再安装新包，避免旧工具和 composer 入口同时启用：
+| 你看到的状态 | 含义 |
+| --- | --- |
+| `≥99%` | 原站提供了重置排期和置信度。状态栏显示四舍五入后达到 80% 的预测，较低的数值可在详情查看。 |
+| 已排期 | 已有计划，暂未达到概率展示条件。 |
+| 已重置 | 本地今天已有完成记录。点开确认涉及的模型、套餐或额度周期。 |
+| 暂无排期 | 数据源当前没有有效的未来排期。 |
+| 加载失败 | 仅该平台获取失败。上次成功的数据会在详情中标明，遇到限流会显示可重试时间。 |
 
-```sh
-dsh plugin --profile <profile> remove dsh-codex-reset
-dsh plugin --profile <profile> add https://github.com/loshanvren/dsh-codex-reset-tracker/releases/latest/download/dsh-codex-reset-tracker.tgz
+窄栏会依次收起辅助文字、将名称缩为 `Cdx` 和 `Agy`。勾号表示已重置，时钟表示有排期，短横线表示暂无排期。悬停可查看完整说明。预测到期不会自动变成已完成。
+
+| Codex · 浅色 | Antigravity · 深色 |
+| --- | --- |
+| [![Codex 排期、公告和最近重置](assets/screenshot-light.jpg)](assets/screenshot-light.jpg) | [![Antigravity 公告和 Gemini 适用范围](assets/screenshot-dark.jpg)](assets/screenshot-dark.jpg) |
+
+截图使用 2026 年 12 月 28 日的公开数据快照，时间按上海时区显示。实际使用时跟随本地时区。
+
+- **切换**　点击状态栏另一侧或浮层顶部的平台名。键盘支持左右方向键、Home 和 End。按 Esc 收起，焦点回到当前平台。下次用 Tab 进入时会定位到上次选择的平台。
+- **公告**　点作者查看原帖。有译文时可切换中英文，长文可展开。两个平台分别记住本页中的语言选择。历史时间优先用完成或生效时间，仅有完成公告时标注「公告」。
+- **通知**　点各自的铃铛单独开关。首次读取保持静默，只提醒新出现的当日完成记录。升级时已获授权的 Codex 通知会保留，Antigravity 需要单独开启。浏览器授权和系统通知设置会影响送达。
+- **刷新**　页面可见时每 10 分钟检查一次。切回前台、打开详情或重新联网时会检查数据是否超过 60 秒。手动刷新只查询当前平台。后台轮询限于启用通知且已获授权的平台，关闭 DSH 后停止。
+
+## 只读工具
+
+`codex_reset` 查询 Codex，`antigravity_reset` 查询 Antigravity。两者用法相同。
+
+```json
+{ "action": "status", "lang": "zh-CN", "timeZone": "Asia/Shanghai" }
 ```
 
-替换后重启 DSH。如果曾手工应用安装补丁，请将包 `name` 改为 `dsh-codex-reset-tracker`，保留 `codex-reset` 行 ID 及原有 `config`，不要保留第二条旧插件记录。
-
-### 预构建安装
-
-```sh
-dsh plugin --profile <profile> add https://github.com/loshanvren/dsh-codex-reset-tracker/releases/latest/download/dsh-codex-reset-tracker.tgz
+```json
+{ "action": "records", "kind": "reset_completed", "page": 1, "pageSize": 5, "lang": "zh-CN" }
 ```
 
-发布包包含与源码安装相同的 JavaScript、清单、补丁及语言文件，无需安装期构建。
+`status` 为默认操作，返回最新全体重置、重置卡和下次排期，可指定 IANA 时区。`records` 每页 1 至 10 条，`kind` 可选 `all`、`reset_scheduled` 或 `reset_completed`。查看已兑现的历史排期请指定 `reset_scheduled`。可选的 `lang` 支持 `en`、`zh-CN`、`zh-HK`、`ja` 和 `ko`。
 
-## 智能体工具
+`kind` 区分排期和完成，`resetType` 区分全体重置（`global`）、重置卡（`banked`）和联合事件（`global_and_banked`）。实际影响范围看 `scope`，例如某次重置可能只覆盖 Gemini。
 
-`codex_reset` 支持：
+### 工具配置
 
-- `action: "status"` — 返回最新的全局重置与重置卡（Banked）信号，以及下次排期的重置。
-- `action: "records"` — 返回一页记录，可按 `kind`、`page` 和 `pageSize` 筛选。
+在 `codex-reset` 条目的 `config` 中修改。以下配置只作用于智能体工具，状态栏直接访问两个公开站点。
 
-每条记录都带 `resetType`：`global`（全体重置）、`banked`（重置卡）或 `global_and_banked`（一条覆盖两类的事件）。`kind`（`reset_scheduled` / `reset_completed`）是另一条轴，不能当作类型使用。缺失或未知的值按未知呈现，不做臆测。
+| 配置 | 默认值 | 用途 |
+| --- | --- | --- |
+| `apiBaseUrl` | `https://didcodexreset.com/openapi/v1` | Codex 接口 |
+| `antigravityApiBaseUrl` | `https://agyreset.com/openapi/v1` | Antigravity 接口 |
+| `cacheTtlSeconds` | `60` | 成功响应缓存时长，5 至 3600 秒 |
+| `timeoutMs` | `20000` | 调用超时，1000 至 120000 毫秒 |
 
-工具接受可选的 `lang` 参数，用于获取记录译文。成功响应默认缓存 60 秒。
+## 数据来源与隐私
 
-| 配置项 | 默认值 | 用途 |
-|---|---:|---|
-| `apiBaseUrl` | `https://didcodexreset.com/openapi/v1` | 智能体工具使用的公开 API 基础 URL |
-| `cacheTtlSeconds` | `60` | 工具响应缓存时间，可设为 5 到 3600 秒 |
-| `timeoutMs` | `20000` | 工具调用超时时间，可设为 1000 到 120000 毫秒 |
+感谢 [Did Codex Reset](https://didcodexreset.com/zh/api.html) 和 [Agy Reset](https://agyreset.com/zh/api) 提供公开信号、原帖关联和译文。两个接口均无需密钥，文档标明每个 IP 每站每小时 60 次请求。状态栏会请求状态，必要时补查关联排期并从对应站点加载作者头像。切换译文无需请求接口。
 
-可在 `cordis.patch.yml` 对应插件条目的 `config` 下覆盖这些值。公开 API 文档说明，共享限额为每个 IP 每小时 60 次请求。
+插件不读取个人剩余额度，也不上传会话内容或账号凭据。选择的平台、通知偏好和近期事件标识保存在本地。公开公告可能晚于实际重置，请以自己的账号为准。
 
-## 许可证
-
-本仓库代码适用 MIT 许可证。该许可证不对 Did Codex Reset 的数据或译文，以及 Tibo Sottiaux 的帖子和个人资料图片重新授权。
+代码使用 [MIT 许可证](LICENSE)。数据、译文、原帖及作者头像的权利归各自权利人所有。

@@ -1,5 +1,5 @@
-# Composer status client and read-only codex_reset tool.
-# Config: apiBaseUrl, cacheTtlSeconds, timeoutMs.
+# One composer entry and two read-only tools, codex_reset and antigravity_reset.
+# Config: apiBaseUrl (Codex), antigravityApiBaseUrl, cacheTtlSeconds, timeoutMs.
 - insert:
     - id: codex-reset
       name: 'dsh-codex-reset-tracker'

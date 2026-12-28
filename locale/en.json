@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Codex Reset Tracker",
-    "description": "Reports Codex reset probabilities with their types, the latest global and banked completions and upcoming schedule below the composer, with a read-only codex_reset tool for public status and records."
+    "title": "Reset Radar",
+    "description": "Track public Codex and Antigravity resets side by side in the composer. Open either service to see today's status, schedule, scope and bilingual announcements. Supports system notifications and read-only history tools."
   }
 }
