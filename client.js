@@ -57,7 +57,6 @@ window.__ModuleLoader__.load({
       'todayQuestion': '今天重置了吗？',
       'todayYes': '是',
       'todayNo': '否',
-      'upcomingQuestion': '接下来会重置吗？',
       'localTimeZone': '本地时区：{zone}',
       'fetchedAt': '获取于 {time}',
       'todayUnknown': '无法确认',
@@ -124,7 +123,6 @@ window.__ModuleLoader__.load({
       'todayQuestion': 'Reset today?',
       'todayYes': 'Yes',
       'todayNo': 'No',
-      'upcomingQuestion': 'Is a reset expected?',
       'localTimeZone': 'Local time zone: {zone}',
       'fetchedAt': 'Fetched {time}',
       'todayUnknown': 'Unable to confirm',
@@ -415,7 +413,7 @@ window.__ModuleLoader__.load({
     function coversScope(done, pending) {
       const model = done?.modelScope;
       const target = pending?.modelScope;
-      if (model && model !== 'unknown' && model !== 'all_models' && target && target !== 'unknown') {
+      if (target && target !== 'unknown' && model !== 'all_models') {
         if (model !== target) return false;
         if (model === 'named' && Array.isArray(pending.modelIds) &&
             pending.modelIds.some(id => !Array.isArray(done.modelIds) || !done.modelIds.includes(id))) return false;
@@ -423,22 +421,38 @@ window.__ModuleLoader__.load({
       for (const field of ['plans', 'windows']) {
         const actual = done?.[field];
         const expected = pending?.[field];
-        if (!Array.isArray(actual) || !Array.isArray(expected) || !actual.length ||
-            actual.includes('all') || actual.includes('unknown')) continue;
+        if (!Array.isArray(expected)) continue;
+        if (!Array.isArray(actual) || !actual.length || actual.includes('unknown')) {
+          if (expected.some(value => value !== 'unknown' && value !== 'all')) return false;
+          continue;
+        }
+        if (actual.includes('all')) continue;
         if (expected.some(value => value !== 'unknown' && !actual.includes(value))) return false;
       }
       return true;
     }
 
-    // Report the public page's live-schedule headline: confidence + Yes.
-    // This presentation never changes the schedule into a completion record.
-    // Suppressing a forecast is per type: completing only banked today keeps a
-    // pending global forecast visible, and a joint schedule needs both kinds
-    // completed before a completion conclusion replaces it.
+    function scheduleExpiry(record) {
+      const window = record?.scheduleWindow;
+      return Date.parse(window?.endAt || window?.startAt || record?.effectiveAt || '');
+    }
+
+    function completionMatchesSchedule({ record, time }, next) {
+      if (record.signalId && record.signalId === next.signalId) return true;
+      if (next.completionRecordId) return record.id === next.completionRecordId;
+      if (next.id && relatedRecordIds(record).includes(next.id)) return true;
+      if (!coversScope(record.scope, next.scope)) return false;
+      // A later announcement can schedule another reset of the same type.
+      // Keep legacy same-day type matching if the source has no announcement time.
+      const posted = Date.parse(next.announcedAt || '');
+      return !Number.isFinite(posted) || posted <= Date.parse(time.value);
+    }
+
+    // Today's answer and the forecast describe two distinct questions.
+    // Suppress a covered prediction only when every affected type is complete.
     function reportedVerdict(data, now) {
       const coverage = todayCompletionCoverage(data, now);
       const daily = {
-        questionKey: 'todayQuestion',
         answerKey: completionAnswerKey(coverage),
         percent: null,
         scheduled: false,
@@ -456,34 +470,18 @@ window.__ModuleLoader__.load({
       // Unknown historical completion times do not invalidate a known future
       // schedule; only confirmed coverage may suppress its forecast.
       if (hasCompletion(coverage) && needed) {
-        const events = todayCompletionEvents(data, now).filter(({ record }) => coversScope(record.scope, next.scope));
+        const events = todayCompletionEvents(data, now).filter(event => completionMatchesSchedule(event, next));
         const covered = ['global', 'banked'].every(kind => !needed[kind] ||
           events.some(event => resetTypeCoverage(event.type)[kind]));
         if (covered) return daily;
       }
-      const window = next.scheduleWindow;
-      const target = (window && (window.endAt || window.startAt)) || next.effectiveAt;
-      const targetAt = Date.parse(target || '');
+      const targetAt = scheduleExpiry(next);
       const currentAt = Number.isFinite(now) ? now : Date.parse(data.currentTime || '');
-      if (!Number.isFinite(targetAt) || !Number.isFinite(currentAt) || targetAt < currentAt) return daily;
+      if (Number.isFinite(targetAt) && targetAt < currentAt) return daily;
       const confidence = next.confidence;
-      const percent = typeof confidence === 'number' && Number.isFinite(confidence) &&
-        confidence >= 0 && confidence <= 1 ? Math.round(confidence * 100) : null;
-      const zone = resolveSummaryTimeZone(data.timeZone);
-      const startsAt = (window && window.startAt) || next.effectiveAt;
-      const startAt = Date.parse(startsAt || '');
-      const coversToday = (Number.isFinite(startAt) && startAt <= currentAt && currentAt < targetAt) ||
-        dateKeyAt(startsAt, zone) === dateKeyAt(currentAt, zone) ||
-        dateKeyAt(targetAt, zone) === dateKeyAt(currentAt, zone);
-      return {
-        questionKey: 'upcomingQuestion',
-        answerKey: percent !== null || (coversToday && next.scheduleBasis !== 'contextual_inference')
-          ? 'todayYes' : 'todayNo',
-        percent,
-        scheduled: true,
-        type: type === null ? 'unknown' : type,
-        completed: coverage,
-      };
+      const percent = Number.isFinite(targetAt) && Number.isFinite(currentAt) &&
+        Number.isFinite(confidence) && confidence >= 0 && confidence <= 1 ? Math.round(confidence * 100) : null;
+      return { ...daily, percent, scheduled: true, type: type || 'unknown' };
     }
 
     function recentResetEntries(data) {
@@ -555,9 +553,9 @@ window.__ModuleLoader__.load({
         ? Math.ceil((Date.parse(header) - Date.now()) / 1000) : Number(header);
       const delay = Math.max(
         Number.isFinite(seconds) ? seconds : 0,
-        Number.isFinite(body?.retryAfter) ? body.retryAfter : 0,
+        Number.isFinite(Number(body?.retryAfter)) ? Number(body.retryAfter) : 0,
       );
-      return delay || INTERACTIVE_REFRESH_MS / 1000;
+      return Math.ceil(delay) || INTERACTIVE_REFRESH_MS / 1000;
     }
 
     function isStatusSnapshot(data) {
@@ -741,12 +739,19 @@ window.__ModuleLoader__.load({
           const stored = readStoredResetNotices(storageKey);
           const seen = new Set([...(knownKeys || []), ...(stored || [])]);
           const baseline = knownKeys === undefined && stored === undefined;
-          const fresh = current.filter((event) => !seen.has(event.key) && !seen.has(event.legacyKey));
-          // Migrate the old post ID to the stable signal ID on first encounter.
-          // A later distinct signal can legitimately reuse that source post.
-          for (const event of current) {
-            seen.delete(event.legacyKey);
-            seen.add(event.key);
+          // Remember a post as a fallback when signalId disappears. Only
+          // use that fallback on snapshots lacking a stable ID. A new signal
+          // may legitimately reuse the same post as a previous completion.
+          const fresh = current.filter(({ key, legacyKey }) =>
+            !seen.has(key) && !seen.has(legacyKey) && (key !== legacyKey || !seen.has('post:' + legacyKey)));
+          for (const { key, legacyKey } of current) {
+            const fallback = 'post:' + legacyKey;
+            if (key === legacyKey && seen.has(fallback)) continue;
+            if (key !== legacyKey) {
+              seen.delete(legacyKey);
+              seen.add(fallback);
+            }
+            seen.add(key);
           }
           knownKeys = normalizeResetNoticeKeys([...seen]);
           writeStoredResetNotices(storageKey, knownKeys);
@@ -790,8 +795,11 @@ window.__ModuleLoader__.load({
         }
         requestNotificationPermission((value) => {
           if (value === 'granted') {
-            // Store both choices before a future reload sees the new grant.
-            for (const feed of Object.values(feeds)) feed.notices.set(feed.notices === choice);
+            // Persist the current defaults on a first grant, and preserve
+            // any explicit choices when the browser asks for permission again.
+            for (const { notices } of Object.values(feeds)) {
+              notices.set(notices === choice || notices.getSnapshot());
+            }
           }
           onPermission?.(value);
         });
@@ -819,6 +827,7 @@ window.__ModuleLoader__.load({
       const statusStore = createStore({ phase: 'loading', entry: null, error: null, lang: null, retryAt: 0 });
       const relatedSchedulesStore = createStore([]);
       const notices = createNoticePreference(provider);
+      const postLanguage = createStore(null);
       const observeResetCompletion = createCompletionObserver(provider);
       const consumers = new Set();
       let inflight = null;
@@ -973,7 +982,7 @@ window.__ModuleLoader__.load({
         };
       }
 
-      return { statusStore, relatedSchedulesStore, ensureStatus, retainStatusPolling, notices };
+      return { statusStore, relatedSchedulesStore, ensureStatus, retainStatusPolling, notices, postLanguage };
     }
 
     const feeds = {
@@ -1069,6 +1078,7 @@ window.__ModuleLoader__.load({
         : [glyph(type)]));
     }
 
+    const PANEL_HEIGHT = 456;
     const CSS = `
 /* Keep the dock in the same line box as the host's ContextMeter. Its width
    is independent of data, and it gives up space before the other readings. */
@@ -1077,7 +1087,7 @@ window.__ModuleLoader__.load({
   --dcr-muted:var(--dsw-alias-label-secondary);
   --dcr-rule:var(--dsw-alias-border-l1);
   --dcr-hover:var(--dsw-alias-interactive-bg-hover,var(--dsw-alias-bg-layer-2));
-  --dcr-accent:color-mix(in srgb,var(--dsw-alias-state-business-primary) 84%,var(--dcr-fg));
+  --dcr-accent:color-mix(in srgb,var(--dsw-alias-state-business-primary) 70%,var(--dcr-fg));
   --dcr-probability:#6d28d9;
   --dcr-good:#087558;
   --dcr-warn:#a55407;
@@ -1166,7 +1176,7 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
 }
 .dcr-card{
   position:fixed;z-index:2147483000;box-sizing:border-box;display:flex;flex-direction:column;
-  width:min(360px,calc(100vw - 16px));height:456px;max-height:calc(100dvh - 16px);
+  width:min(360px,calc(100vw - 16px));height:${PANEL_HEIGHT}px;max-height:calc(100dvh - 16px);
   padding:14px 16px 10px;overflow:hidden;border:0;border-radius:var(--dsw-radius-lg,14px);
   background:var(--dsw-specific-menu,var(--dsw-alias-bg-overlay,var(--dsw-alias-bg-layer-1)));
   backdrop-filter:var(--dsw-menu-backdrop-filter,blur(14px));color:var(--dcr-fg);
@@ -1195,6 +1205,8 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
 .dcr-dock-button:focus-visible,.dcr-card :is(a,button,[role=tabpanel]):focus-visible{outline:2px solid var(--dcr-accent);outline-offset:1px}
 .dcr-card :is(button,a):focus-visible{z-index:1;outline-offset:-2px}
 .dcr-card [role=tabpanel]:focus-visible{outline-offset:-2px;border-radius:4px}
+/* Claude Style overrides all link colors. Keep small link text legible. */
+body[data-dsh-claude-style] .dcr-card a.dcr-external-link{color:var(--dcr-accent)!important}
 .dcr-card .dcr-external-link:focus-visible{text-decoration:underline}
 .dcr-card :is(.dcr-panel-icon-button,.dcr-notify-toggle,.dcr-refresh-action,.dcr-source-link,.dcr-post-language,.dcr-post-toggle,.dcr-btn){
   display:inline-flex;flex:none;align-items:center;justify-content:center;gap:3px;
@@ -1228,6 +1240,7 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
 .dcr-scope-mark.is-unknown{color:var(--dcr-muted)}
 .dcr-source-post{min-width:0;margin:0;padding:10px 2px 12px;border-top:1px solid var(--dcr-rule)}
 .dcr-avatar-wrap{display:grid;place-items:center;flex:none;position:relative;width:20px;height:20px;border-radius:50%;background:var(--dcr-hover);font-size:11px;color:var(--dcr-muted)}
+.dcr-avatar-wrap::before{content:attr(data-initial)}
 .dcr-author-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:11em}
 .dcr-post-avatar[hidden]{display:none}
 .dcr-post-avatar{display:block;position:absolute;inset:0;flex:none;width:20px;height:20px;border-radius:50%;object-fit:cover}
@@ -1415,18 +1428,12 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
       const completionAt = event && resetTypeLabelKey(event.type) === completedTypeKeys[0] &&
         event.time.field !== 'announcedAt' ? event.time.value : null;
       const next = data && data.nextScheduled;
-      const window = next && next.scheduleWindow;
       const { deadline, at: nextAt, text: nextText } = scheduleDetail(next, localeId, now, t);
       const probability = verdict.percent === null ? '' : (verdict.percent === 100 ? '' : '≥') + verdict.percent + '%';
-      const expiresAt = Date.parse(window && (window.endAt || window.startAt) || next && next.effectiveAt || '');
-      const currentAt = Number.isFinite(now) ? now : Date.parse(data && data.currentTime || '');
-      const hasUpcoming = next && next.kind === 'reset_scheduled' && (!next.scheduleState || next.scheduleState === 'pending') &&
-        (!Number.isFinite(expiresAt) || expiresAt >= currentAt);
-      const accessible = [answerLabel,
-        ...completedTypes,
-        ...(verdict.scheduled ? [t(verdict.questionKey), probability, t(verdict.answerKey)] : []),
+      const hasUpcoming = verdict.scheduled;
+      const accessible = [answerLabel, ...completedTypes,
         hasUpcoming ? [t('nextScheduleLabel'), resetScopeLabel(next, t), scopeDetails(next, t),
-          deadline ? t('byTime') : '', nextText].filter(Boolean).join(' · ') : t('noSchedule'),
+          deadline ? t('byTime') : '', nextText, probability].filter(Boolean).join(' · ') : t('noSchedule'),
       ].filter(Boolean).join(' · ');
       return h('section', { className: 'dcr-status-line', 'aria-label': accessible },
         h('div', { className: 'dcr-forecast' },
@@ -1569,9 +1576,9 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
       return h('article', { className: 'dcr-source-post', 'aria-label': item.name + ' · ' + t('sourcePost') },
         h('div', { className: 'dcr-post-toolbar' },
           h('div', { className: 'dcr-post-byline' },
-            h('a', { className: 'dcr-post-author dcr-external-link', href: item.url, target: '_blank', rel: 'noopener noreferrer', title: label, 'aria-label': label },
-              h('span', { className: 'dcr-avatar-wrap', 'aria-hidden': true },
-                item.name.replace(/^@/, '').slice(0, 1).toUpperCase(),
+            h('a', { className: 'dcr-post-author dcr-external-link', href: item.url, target: '_blank', rel: 'noopener noreferrer', title: label, 'aria-description': label },
+              h('span', { className: 'dcr-avatar-wrap', 'aria-hidden': true,
+                'data-initial': item.name.replace(/^@/, '').slice(0, 1).toUpperCase() },
                 avatarUrl ? h('img', {
                   key: avatarUrl, className: 'dcr-post-avatar', src: avatarUrl, alt: '', width: 20, height: 20,
                   referrerPolicy: 'no-referrer', onError: (event) => { event.currentTarget.hidden = true; },
@@ -1714,13 +1721,10 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
         const detail = [forecast, completion].filter(Boolean).join(' / ');
         return { kind: 'forecast', text, detail, type: verdict.type };
       }
-      if (confirmed) return { kind: 'confirmed', text: t('confirmed'), detail: completion };
-      const until = next?.scheduleWindow?.endAt || next?.scheduleWindow?.startAt || next?.effectiveAt;
-      const undated = next?.kind === 'reset_scheduled' && next.scheduleState === 'pending' && !Number.isFinite(Date.parse(until));
-      if (verdict.scheduled || undated) {
-        return { kind: 'scheduled', text: t('scheduled'),
-          detail: [t('scheduled'), eventLabel(next, t), when || t('scheduleUnknown')].join(' · ') };
-      }
+      const plan = timing ? [t('scheduled'), eventLabel(next, t), when].join(' · ') : '';
+      if (confirmed) return { kind: 'confirmed', text: t('confirmed'),
+        detail: [completion, plan].filter(Boolean).join(' / ') };
+      if (verdict.scheduled) return { kind: 'scheduled', text: t('scheduled'), detail: plan };
       if (confirmed === null) return { kind: 'unknown', text: t('compactUnknown') };
       const latest = recentResetEntries(status.entry.data)[0];
       const recent = latest?.at && [t('compactRecent'), eventLabel(latest.record, t),
@@ -1834,7 +1838,9 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
         className: statusRow ? 'dcr-dock-button dcr-status-button' : 'dcr-dock-button',
         'data-provider': id,
         'data-signal': signal.kind,
-        'aria-label': summary,
+        // Let the visible text name the button, even when CSS switches to
+        // the short label. The description always includes the full service.
+        'aria-description': summary,
         title: summary,
         'aria-haspopup': 'dialog',
         'aria-expanded': active && open,
@@ -1843,12 +1849,11 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
         onClick: () => onOpen(id),
         onKeyDown: (event) => stepSource(event, id, chooseSource),
       },
-      forecast ? h('span', { className: 'dcr-dock-glyph' }, ScopeMark({ type: signal.type, t, size: 14 })) : null,
+      forecast ? h('span', { className: 'dcr-dock-glyph', 'aria-hidden': true }, ScopeMark({ type: signal.type, t, size: 14 })) : null,
       h('span', { className: 'dcr-dock-label' }, label),
-      h('span', { className: 'dcr-dock-short', 'aria-hidden': true }, id === 'codex' ? 'Cdx' : 'Agy'),
-      h('span', { className: 'dcr-dock-initial', 'aria-hidden': true }, label[0]),
-      forecast ? [' ', h('span', { className: 'dcr-chip-probability', key: 'probability' }, signal.text)]
-        : h('span', { className: 'dcr-chip-state', 'aria-hidden': true }, signal.text),
+      h('span', { className: 'dcr-dock-short' }, id === 'codex' ? 'Cdx' : 'Agy'),
+      h('span', { className: 'dcr-dock-initial' }, label[0]),
+      ' ', h('span', { className: forecast ? 'dcr-chip-probability' : 'dcr-chip-state' }, signal.text),
       h('span', { className: 'dcr-mini-state', 'aria-hidden': true }, h(SignalIcon, { kind: signal.kind })),
       );
     }
@@ -1871,7 +1876,7 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
           let next = midnight.getTime();
           for (const entry of [codexEntry, agyEntry]) {
             const record = entry?.data?.nextScheduled;
-            const until = Date.parse(record?.scheduleWindow?.endAt || record?.scheduleWindow?.startAt || record?.effectiveAt || '');
+            const until = scheduleExpiry(record);
             if (Number.isFinite(until) && until >= at) next = Math.min(next, until);
           }
           timer = setTimeout(() => { setNow(Date.now()); arm(); }, next - at + 50);
@@ -1909,8 +1914,7 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
         window.addEventListener('focus', sync);
         return () => window.removeEventListener('focus', sync);
       }, [open]);
-      const [postLanguages, setPostLanguages] = useState({});
-      useEffect(() => setPostLanguages({}), [localeId]);
+      const postLanguage = useSyncExternalStore(feed.postLanguage.subscribe, feed.postLanguage.getSnapshot);
       const slotRef = useRef(null);
       const statusRow = useClaudeStatusRow(slotRef);
       const triggerRef = useRef(null);
@@ -1982,7 +1986,7 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
 
       useLayoutEffect(() => {
         if (!open) {
-          if (position) setPosition(null);
+          setPosition(null);
           return undefined;
         }
         const updatePosition = () => {
@@ -2011,10 +2015,11 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
           const above = roomAbove >= 180 || roomAbove >= roomBelow;
           const available = above ? roomAbove : roomBelow;
           const compact = available < 180;
-          const maxHeight = Math.max(1, Math.min(456, compact ? bottom - minTop : available));
-          const panelHeight = Math.min(maxHeight, panel.offsetHeight || maxHeight);
-          const maxTop = Math.max(minTop, bottom - panelHeight);
-          const requestedTop = compact ? minTop : above ? triggerRect.top - panelHeight - 8 : triggerRect.bottom + 8;
+          // Height is fixed until the viewport clamps the scrollable body.
+          // Observing the panel we size here creates a resize loop in WebKit.
+          const maxHeight = Math.max(1, Math.min(PANEL_HEIGHT, compact ? bottom - minTop : available));
+          const maxTop = Math.max(minTop, bottom - maxHeight);
+          const requestedTop = compact ? minTop : above ? triggerRect.top - maxHeight - 8 : triggerRect.bottom + 8;
           const top = Math.max(minTop, Math.min(requestedTop, maxTop));
           setPosition((previous) => {
             const next = { left, top, width, maxHeight };
@@ -2043,7 +2048,6 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
             const seat = triggerRef.current.closest('[data-composer-seat]');
             if (seat) observer.observe(seat);
           }
-          if (panelRef.current) observer.observe(panelRef.current);
         }
         return () => {
           window.removeEventListener('resize', updatePosition);
@@ -2054,7 +2058,7 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
           }
           if (observer) observer.disconnect();
         };
-      }, [open, statusRow, position && position.width, position && position.maxHeight]);
+      }, [open, statusRow]);
 
       const panelStyle = position
         ? { left: position.left + 'px', top: position.top + 'px', width: position.width + 'px', maxHeight: position.maxHeight + 'px' }
@@ -2079,17 +2083,18 @@ body[data-ds-dark-theme] :is(.dcr-dock,.dcr-card){
         })),
       ));
 
+      const display = { data, t, localeId, now };
       const details = open ? h(React.Fragment, null,
         status.phase === 'error' || (status.error && data)
           ? h(ErrorBox, { status, t, onRetry: busy ? null : refresh, now }) : null,
         busy && !data ? h(LoadingState, { t }) : null,
-        data ? h(ResetSummary, { data, t, localeId, now }) : null,
+        data ? h(ResetSummary, display) : null,
         data ? h(SourcePost, {
-          preferredLanguage: postLanguages[selected] || (isZh(localeId) ? POST_TRANSLATION_LANG : 'en'),
-          onLanguageChange: (language) => setPostLanguages((values) => ({ ...values, [selected]: language })),
-          data, relatedSchedules, localeId, t, provider,
+          preferredLanguage: postLanguage || (isZh(localeId) ? POST_TRANSLATION_LANG : 'en'),
+          onLanguageChange: feed.postLanguage.set,
+          ...display, relatedSchedules, provider,
         }) : null,
-        data ? h(ResetHistory, { data, t, localeId, now }) : null,
+        data ? h(ResetHistory, display) : null,
         data && !data.latestGlobal && !data.latestBanked && !data.nextScheduled
           ? h('div', { className: 'dcr-empty' }, h(ResetGlyph, { size: 16 }), t('noResetSummary')) : null,
       ) : null;

@@ -114,8 +114,10 @@ const descendants = (node) => {
   if (typeof node.tag === 'function') return descendants(node.tag(node.props || {}));
   return [node, ...(node.children || []).flatMap(descendants)];
 };
+// Full-width dock. Narrow labels are exercised inside the host.
 const visibleText = (node) => node == null ? '' : typeof node !== 'object' ? String(node)
-  : node.props?.['aria-hidden'] ? '' : (node.children || []).map(visibleText).join('');
+  : node.props?.['aria-hidden'] || ['dcr-dock-short', 'dcr-dock-initial'].includes(node.props?.className)
+    ? '' : (node.children || []).map(visibleText).join('');
 const dockButton = (tree) => descendants(tree).find((node) => node.props?.className === 'dcr-dock-button');
 const probabilityNode = (button) => descendants(button).find((node) => node.props?.className === 'dcr-chip-probability');
 const completedToday = () => {
@@ -156,8 +158,8 @@ test('dock displays high-confidence forecasts in either language without adding 
   ]) {
     const button = dockButton(c.renderDock(localeId));
     assert.equal(visibleText(button), label);
-    assert.ok(button.props['aria-label'].startsWith(accessibleName));
-    assert.ok(button.props['aria-label'].includes('≥86%'));
+    assert.ok(button.props['aria-description'].startsWith(accessibleName));
+    assert.ok(button.props['aria-description'].includes('≥86%'));
     assert.equal(descendants(button).find(n => n.props?.['data-reset-type'])?.props['data-reset-type'], 'global');
     assert.ok(button.props.title.startsWith(accessibleName));
     assert.equal(visibleText(probabilityNode(button)), '≥86%');
@@ -186,8 +188,8 @@ test('dock uses a distinct accessible icon for each type without repeating its n
 test('dock uses the displayed rounded probability for the inclusive 80% threshold', async () => {
   const c = client();
   for (const [confidence, expected] of [
-    [0.79, 'Codex'],
-    [0.794, 'Codex'],
+    [0.79, 'Codex 已排期'],
+    [0.794, 'Codex 已排期'],
     [0.795, 'Codex ≥80%'],
     [0.8, 'Codex ≥80%'],
     [0.93, 'Codex ≥93%'],
@@ -203,7 +205,7 @@ test('dock uses the displayed rounded probability for the inclusive 80% threshol
 
 test('dock falls back for missing probability, invalid schedules and completed-today priority', async () => {
   const c = client();
-  assert.equal(visibleText(dockButton(c.renderDock())), 'Codex');
+  assert.equal(dockButton(c.renderDock()).props['data-signal'], 'loading');
   const changes = [
     (data) => { data.nextScheduled.confidence = null; },
     (data) => { data.nextScheduled = null; },
@@ -213,13 +215,14 @@ test('dock falls back for missing probability, invalid schedules and completed-t
     (data) => { data.latestGlobal.completedAt = '2026-10-22T09:00:00Z'; },
     (data) => { data.nextScheduled.confidence = 1.1; },
   ];
-  for (const change of changes) {
+  const states = ['已排期', '暂无排期', '暂无排期', '暂无排期', '暂无排期', '已重置', '已排期'];
+  for (const [index, change] of changes.entries()) {
     const value = structuredClone(fixture);
     change(value.data);
     c.respond(value);
     await c.api.ensureStatus('zh-CN', true);
     const button = dockButton(c.renderDock());
-    assert.equal(visibleText(button), 'Codex');
+    assert.equal(visibleText(button), 'Codex ' + states[index]);
     assert.equal(probabilityNode(button), undefined);
   }
 });
@@ -271,21 +274,21 @@ test('failed refresh hides the dock probability until retry succeeds with a vali
   await pending;
   unsubscribe();
   assert.deepEqual(labels, [
-    'Codex ≥93%', 'Codex', 'Codex', 'Codex ≥99%',
+    'Codex ≥93%', 'Codex 加载失败', 'Codex 加载失败', 'Codex ≥99%',
   ]);
 });
 
-test('failed refresh uses the default label without a valid cached forecast', async () => {
+test('failed refresh explicitly labels the affected provider', async () => {
   const c = client();
   c.respond(() => { throw new Error('offline'); });
   await c.api.ensureStatus('zh-CN', true);
-  assert.equal(visibleText(dockButton(c.renderDock())), 'Codex');
+  assert.equal(visibleText(dockButton(c.renderDock())), 'Codex 加载失败');
   c.respond(fixture);
   await c.api.ensureStatus('zh-CN', true);
   c.respond(() => { throw new Error('offline'); });
   await c.api.ensureStatus('zh-CN', true);
   c.advance(8 * 60 * 60 * 1000);
-  assert.equal(visibleText(dockButton(c.renderDock())), 'Codex');
+  assert.equal(visibleText(dockButton(c.renderDock())), 'Codex 加载失败');
 });
 
 test('closed dock rechecks expired schedules with the current render time', async () => {
@@ -293,7 +296,7 @@ test('closed dock rechecks expired schedules with the current render time', asyn
   await c.api.ensureStatus('zh-CN', true);
   assert.equal(visibleText(dockButton(c.renderDock())), 'Codex ≥86%');
   c.advance(8 * 60 * 60 * 1000);
-  assert.equal(visibleText(dockButton(c.renderDock())), 'Codex');
+  assert.equal(visibleText(dockButton(c.renderDock())), 'Codex 暂无排期');
 });
 
 test('loading and receiving new reset signals never reads or writes unread storage', async () => {
@@ -305,8 +308,8 @@ test('loading and receiving new reset signals never reads or writes unread stora
   await c.api.ensureStatus('zh-CN', true);
   assert.equal(c.storageAccesses.some(([, key]) => /unread/i.test(key)), false);
   const button = dockButton(c.renderDock());
-  assert.equal(button.props['aria-label'], 'Codex 重置追踪状态 · 预计重置 · 全体重置 · 明天 02:00 · ≥86%');
-  assert.equal(button.props.title, button.props['aria-label']);
+  assert.equal(button.props['aria-description'], 'Codex 重置追踪状态 · 预计重置 · 全体重置 · 明天 02:00 · ≥86%');
+  assert.equal(button.props.title, button.props['aria-description']);
   assert.equal(descendants(button).some((node) => node.props?.className === 'dcr-unread-dot'), false);
 });
 
@@ -408,14 +411,14 @@ test('expanded schedule marks today and tomorrow by local calendar date', () => 
   }
 });
 
-test('captured Day 17 headline reports the source page probability and Yes', () => {
+test('captured Day 17 forecast never reads as a completed reset', () => {
   const { api } = client();
   assert.equal(api.resetHappenedToday(fixture.data, now), false);
   const rendered = summaryText(api.ResetSummary({ data: fixture.data, t, localeId: 'zh-CN', now }));
-  assert.match(rendered, /upcomingQuestion/);
+  assert.match(rendered, /nextScheduleLabel/);
   assert.match(rendered, /≥86%/);
-  assert.match(rendered, /todayYes/);
-  assert.doesNotMatch(rendered, /todayUnconfirmed/);
+  assert.match(rendered, /todayQuestion todayNo/);
+  assert.doesNotMatch(rendered, /todayYes/);
   assert.equal(api.reportedVerdict(fixture.data, now).percent, 86);
 });
 
@@ -512,7 +515,7 @@ test('hung fetch times out and can be retried instead of staying in loading fore
 });
 
 // Source-page headline rules observed at https://didcodexreset.com/zh/:
-// live schedules display rounded confidence + Yes; 100% has no ≥ prefix.
+// live schedules display rounded confidence. Exact 100% has no ≥ prefix.
 test('reported probability has no invented threshold and preserves exact 100%', () => {
   const { api } = client();
   const data = structuredClone(fixture.data);
@@ -520,7 +523,8 @@ test('reported probability has no invented threshold and preserves exact 100%', 
     data.nextScheduled.confidence = confidence;
     const rendered = summaryText(api.ResetSummary({ data, t, localeId: 'en', now }));
     assert.ok(rendered.includes(expected));
-    assert.match(rendered, /todayYes/);
+    assert.match(rendered, /nextScheduleLabel/);
+    assert.doesNotMatch(rendered, /todayYes/);
   }
 });
 
@@ -530,7 +534,7 @@ test('missing confidence is not fabricated and no schedule uses the source daily
   data.nextScheduled.confidence = null;
   let rendered = summaryText(api.ResetSummary({ data, t, localeId: 'en', now }));
   assert.doesNotMatch(rendered, /%/);
-  assert.match(rendered, /upcomingQuestion/);
+  assert.match(rendered, /nextScheduleLabel/);
   data.nextScheduled = null;
   rendered = summaryText(api.ResetSummary({ data, t, localeId: 'en', now }));
   assert.match(rendered, /todayQuestion/);
@@ -545,11 +549,11 @@ test('completed today takes priority over a pending forecast without changing re
   const rendered = summaryText(api.ResetSummary({ data, t, localeId: 'en', now }));
   assert.match(rendered, /todayQuestion/);
   assert.match(rendered, /todayYes/);
-  assert.doesNotMatch(rendered, /%|upcomingQuestion/);
+  assert.doesNotMatch(rendered, /%|nextScheduleLabel/);
   assert.equal(data.nextScheduled.kind, 'reset_scheduled');
 });
 
-test('a multi-day explicit schedule covering now reports Yes without inventing confidence', () => {
+test('a multi-day schedule covering now stays visible without inventing confidence or completion', () => {
   const { api } = client();
   const data = structuredClone(fixture.data);
   data.nextScheduled.confidence = null;
@@ -557,8 +561,8 @@ test('a multi-day explicit schedule covering now reports Yes without inventing c
     startAt: '2026-10-20T18:00:00Z', endAt: '2026-10-23T18:00:00Z',
   };
   const rendered = summaryText(api.ResetSummary({ data, t, localeId: 'en', now }));
-  assert.match(rendered, /todayYes/);
-  assert.doesNotMatch(rendered, /%/);
+  assert.match(rendered, /nextScheduleLabel/);
+  assert.doesNotMatch(rendered, /todayYes|%/);
 });
 
 
@@ -649,7 +653,7 @@ test('completing only banked today keeps the pending global forecast visible', (
   assert.equal(verdict.type, 'global');
   assert.equal(verdict.percent, 86);
   const rendered = summaryText(api.ResetSummary({ data: value.data, t, localeId: 'en', now }));
-  assert.match(rendered, /upcomingQuestion/);
+  assert.match(rendered, /nextScheduleLabel/);
   assert.match(rendered, /typeGlobal/);
   assert.match(rendered, /todayQuestion todayYes/);
 });
@@ -681,7 +685,7 @@ test('a joint schedule stays visible until both kinds completed, then reports th
   const summary = api.ResetSummary({ data: separate.data, t, localeId: 'en', now });
   const rendered = summaryText(summary);
   assert.match(rendered, /typeGlobalBanked/);
-  assert.doesNotMatch(rendered, /upcomingQuestion/);
+  assert.doesNotMatch(rendered, /nextScheduleLabel/);
   assert.equal(descendants(summary).some(n => n.tag === 'time' && n.props.dateTime === separate.data.latestGlobal.completedAt), false);
 });
 
@@ -695,7 +699,7 @@ test('one joint completion covers both kinds and its double-slot snapshot stays 
   assert.equal(verdict.answerKey, 'todayYes');
   const rendered = summaryText(api.ResetSummary({ data: value.data, t: (key) => api.zh[key], localeId: 'zh-CN', now }));
   assert.match(rendered, /全体重置 \+ 重置卡/);
-  assert.doesNotMatch(rendered, /upcomingQuestion/);
+  assert.doesNotMatch(rendered, /nextScheduleLabel/);
 });
 
 test('an unknown-type completion never suppresses a typed forecast and stays unknown alone', () => {
@@ -713,7 +717,7 @@ test('an unknown-type completion never suppresses a typed forecast and stays unk
   assert.equal(verdict.answerKey, 'todayYes');
   const rendered = summaryText(api.ResetSummary({ data: alone.data, t, localeId: 'en', now }));
   assert.match(rendered, /typeUnknown/);
-  assert.doesNotMatch(rendered, /typeGlobal|upcomingQuestion/);
+  assert.doesNotMatch(rendered, /typeGlobal|nextScheduleLabel/);
 });
 
 test('an unknown-type schedule keeps its forecast even when an unknown reset completed', () => {
@@ -1596,4 +1600,91 @@ test('a compressed dock still exposes the deadline or latest announcement on hov
   data.nextScheduled = { ...fixture.data.nextScheduled, scope: { modelScope: 'third_party' },
     scheduleConstraint: 'deadline', scheduleWindow: { startAt: '2026-10-22T14:00:00Z', endAt: '2026-10-22T15:00:00Z' } };
   assert.match(api.dockSignal(status, t, now, 'zh-CN').detail, /第三方模型.*最迟 今天 23:00.*≥86%/);
+});
+
+test('a second forecast posted after a same-day completion survives until its own deadline', () => {
+  const { api } = client();
+  const t = api.makeT(key => api.zh[key]);
+  // Timeline from the 27 Dec Codex feed in Shanghai: 06:50 done,
+  // a new post at 09:21, and a deadline of 08:00 the next day.
+  const at = Date.parse('2026-12-27T04:00:00Z');
+  const data = {
+    timeZone: 'Asia/Shanghai',
+    latestGlobal: { id: 'manual:1', signalId: 'completed', kind: 'reset_completed', resetType: 'global',
+      completedAt: '2026-12-26T22:50:00Z', relatedRecordIds: ['1'], scope: { plans: ['all'] } },
+    latestBanked: null,
+    nextScheduled: { id: '2', signalId: 'pending', kind: 'reset_scheduled', resetType: 'global',
+      scheduleState: 'pending', announcedAt: '2026-12-27T01:21:52Z', effectiveAt: '2026-12-28T00:00:00Z',
+      scheduleConstraint: 'deadline', scope: { plans: ['plus'] }, confidence: 0.99 },
+  };
+  const signal = api.dockSignal({ entry: { data } }, t, at, 'zh-CN');
+  assert.equal(signal.kind, 'forecast');
+  assert.match(signal.detail, /Plus.*最迟 明天 08:00.*≥99%.*已重置/);
+  assert.match(textOf(api.ResetSummary({ data, t, localeId: 'zh-CN', now: at })), /是.*Plus.*≥99%/);
+  assert.equal(api.reportedVerdict(data, Date.parse('2026-12-28T00:00:01Z')).scheduled, false);
+  data.latestGlobal.relatedRecordIds.push('2');
+  assert.equal(api.reportedVerdict(data, at).scheduled, false);
+});
+
+test('assistive descriptions separate the daily answer from an unscored future schedule', () => {
+  const { api } = client();
+  const t = api.makeT(key => api.zh[key]);
+  const { data } = structuredClone(fixture);
+  data.nextScheduled.confidence = null;
+  const label = api.ResetSummary({ data, t, localeId: 'zh-CN', now }).props['aria-label'];
+  assert.match(label, /今天重置了吗？ 否.*预计下次重置.*明天/);
+  assert.equal(label.match(/否/g).length, 1);
+  assert.doesNotMatch(label, /%|接下来会重置吗/);
+});
+
+test('renewing notification permission preserves the other service preference', async () => {
+  const permission = { current: 'granted', requests: 0 };
+  const storage = new Map();
+  const c = client({ storage, permission });
+  c.api.feeds.codex.notices.set(true);
+  c.api.feeds.antigravity.notices.set(true);
+  permission.current = 'default';
+  const control = c.api.NoticePermissionControl({ t, provider: c.api.PROVIDERS.antigravity });
+  permission.current = 'granted';
+  control.props.onClick();
+  await flush();
+  const next = client({ storage, permission });
+  assert.ok(next.api.feeds.antigravity.notices.getSnapshot());
+  assert.ok(next.api.feeds.codex.notices.getSnapshot());
+});
+
+test('a missing signal ID can fall back to a known post without masking a new signal', async () => {
+  const storage = new Map();
+  const notifications = [];
+  const c = client({ storage, notifications });
+  await c.api.ensureStatus('en', false);
+  const event = antigravityStatus();
+  c.respond(event);
+  await c.api.ensureStatus('en', true);
+  assert.equal(notifications.length, 1);
+  delete event.data.latestGlobal.signalId;
+  const next = client({ storage, notifications });
+  next.respond(event);
+  await next.api.ensureStatus('en', false);
+  assert.equal(notifications.length, 1);
+  event.data.latestGlobal.signalId = 'a-new-reset-on-the-same-post';
+  await next.api.ensureStatus('en', true);
+  assert.equal(notifications.length, 2);
+});
+
+test('the language setting for each feed outlives a dock remount on the page', async () => {
+  const c = client();
+  c.respond(antigravityStatus());
+  const feed = c.api.feeds.antigravity;
+  await feed.ensureStatus('zh-CN', true);
+  c.api.chooseSource('antigravity');
+  const toggle = descendants(c.renderDock()).find(n => n.props?.className === 'dcr-dock-button' &&
+    n.props['data-provider'] === 'antigravity');
+  toggle.props.onClick();
+  const language = descendants(c.renderDock()).find(n => n.props?.className === 'dcr-post-language');
+  language.props.onClick();
+  assert.equal(feed.postLanguage.getSnapshot(), 'en');
+  assert.equal(c.api.feeds.codex.postLanguage.getSnapshot(), null);
+  assert.match(textOf(c.renderDock('zh-CN')), /Quota refresh/);
+  assert.equal(c.requests.length, 1);
 });

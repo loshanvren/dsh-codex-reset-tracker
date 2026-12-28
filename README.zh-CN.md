@@ -11,7 +11,7 @@
 
 ## 安装或升级
 
-在 [DSHMarket](https://awesome-dsh-plugin.com/p/loshanvren/dsh-codex-reset-tracker/) 搜索 `dsh-codex-reset-tracker`，点击安装或更新。也可以在终端安装发布包，按需把 `web` 换成自己的 DSH 配置档案名。
+适用于 DeepSeek Harness 0.2.1-rc.1 及以上版本。在 [DSHMarket](https://awesome-dsh-plugin.com/p/loshanvren/dsh-codex-reset-tracker/) 搜索 `dsh-codex-reset-tracker`，点击安装或更新。也可以在终端安装发布包，按需把 `web` 换成自己的 DSH 配置档案名。
 
 ```sh
 dsh plugin --profile web add -w "https://github.com/loshanvren/dsh-codex-reset-tracker/releases/latest/download/dsh-codex-reset-tracker.tgz"

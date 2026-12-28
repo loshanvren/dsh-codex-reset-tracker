@@ -11,7 +11,7 @@ Track public **Codex** and **Antigravity** reset signals side by side in DeepSee
 
 ## Install or upgrade
 
-Search for `dsh-codex-reset-tracker` in [DSHMarket](https://awesome-dsh-plugin.com/p/loshanvren/dsh-codex-reset-tracker/) and choose Install or Update. You can also install the release directly. Substitute your DSH profile name for `web` if necessary.
+Requires DeepSeek Harness 0.2.1-rc.1 or later. Search for `dsh-codex-reset-tracker` in [DSHMarket](https://awesome-dsh-plugin.com/p/loshanvren/dsh-codex-reset-tracker/) and choose Install or Update. You can also install the release directly. Substitute your DSH profile name for `web` if necessary.
 
 ```sh
 dsh plugin --profile web add -w "https://github.com/loshanvren/dsh-codex-reset-tracker/releases/latest/download/dsh-codex-reset-tracker.tgz"
